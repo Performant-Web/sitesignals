@@ -19,7 +19,7 @@ export function searchConsoleModule( { credential, allowWrites, fetcher }: Modul
 				resource: 'siteUrl',
 				listTool: 'sites',
 				canRead,
-				...( canRead.length ? {} : { howToAdd: `Make ${ credential.email } a user of the property in Search Console (Settings, Users and permissions). If Search Console answers "email not found", run bin/verify.mjs from the sitesignals repo: it makes the service account an owner of the site through Google's Site Verification API.` } ),
+				...( canRead.length ? {} : { howToAdd: `Make ${ credential.email } a user of the property in Search Console (Settings, Users and permissions, Restricted). If Search Console answers "email not found", run npx -y github:Performant-Web/sitesignals setup --domain example.com (with your domain) where gcloud is signed in, such as Google Cloud Shell: the service account verifies the site itself and becomes an owner of the property.` } ),
 			};
 		},
 		lastStatus: () => sc.api.lastStatus,

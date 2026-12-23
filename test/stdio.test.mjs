@@ -89,7 +89,9 @@ describe( 'sitesignals over stdio', () => {
 		} );
 		expect( sent() ).toContain( 'POST https://www.googleapis.com/webmasters/v3/sites/https%3A%2F%2Fshop.example.org%2F/searchAnalytics/query' );
 
-		// One log line per call, on stderr, without the token or the key.
+		// One log line per call, on stderr, without the token or the key. The
+		// answer can reach the client before the second line reaches the pipe.
+		await vi.waitFor( () => expect( stderr().trim().split( '\n' ) ).toHaveLength( 2 ) );
 		const lines = stderr().trim().split( '\n' ).map( ( l ) => JSON.parse( l ) );
 		expect( lines.map( ( l ) => [ l.event, l.tool, l.login, l.ok, l.google ] ) ).toEqual( [ [ 'tool', 'sites', 'local', true, 200 ], [ 'tool', 'search_analytics', 'local', true, 200 ] ] );
 		expect( stderr() ).not.toMatch( /google-token|PRIVATE KEY/ );
