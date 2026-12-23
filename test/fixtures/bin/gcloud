@@ -1,0 +1,65 @@
+#!/usr/bin/env node
+// A stand-in for gcloud in test/setup.test.mjs, first on PATH. Every call is
+// appended to FAKE_GCLOUD_LOG as a JSON array of its arguments; what exists
+// is read from and written to FAKE_GCLOUD_STATE:
+//   { signedIn, projects: [id], enabled: { id: [api] }, accounts: [email], keyPolicy }
+// A key it creates is a real RSA key, written over several lines the way
+// gcloud writes it, with KEY-MARKER in it so a test can look for any leak.
+
+import { generateKeyPairSync } from 'node:crypto';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import process from 'node:process';
+
+const args = process.argv.slice( 2 );
+appendFileSync( process.env.FAKE_GCLOUD_LOG, `${ JSON.stringify( args ) }\n` );
+const state = JSON.parse( readFileSync( process.env.FAKE_GCLOUD_STATE, 'utf8' ) );
+state.projects ??= [];
+state.enabled ??= {};
+state.accounts ??= [];
+const save = () => writeFileSync( process.env.FAKE_GCLOUD_STATE, JSON.stringify( state ) );
+const flag = ( name ) => args.find( ( a ) => a.startsWith( `--${ name }=` ) )?.split( '=' ).slice( 1 ).join( '=' );
+const fail = ( message ) => {
+	process.stderr.write( `ERROR: (gcloud) ${ message }\n` );
+	process.exit( 1 );
+};
+const is = ( ...words ) => words.every( ( w, i ) => args[ i ] === w );
+
+if ( is( '--version' ) ) {
+	process.stdout.write( 'Google Cloud SDK 500.0.0\n' );
+} else if ( is( 'auth', 'list' ) ) {
+	process.stdout.write( state.signedIn ? 'person@example.com\n' : '' );
+} else if ( is( 'projects', 'list' ) ) {
+	process.stdout.write( state.projects.map( ( p ) => `${ p }\n` ).join( '' ) );
+} else if ( is( 'projects', 'describe' ) ) {
+	if ( ! state.projects.includes( args[ 2 ] ) ) {
+		fail( `NOT_FOUND: project ${ args[ 2 ] }` );
+	}
+	process.stdout.write( `${ args[ 2 ] }\n` );
+} else if ( is( 'projects', 'create' ) ) {
+	state.projects.push( args[ 2 ] );
+	save();
+} else if ( is( 'services', 'list' ) ) {
+	process.stdout.write( ( state.enabled[ flag( 'project' ) ] ?? [] ).map( ( a ) => `${ a }\n` ).join( '' ) );
+} else if ( is( 'services', 'enable' ) ) {
+	const id = flag( 'project' );
+	state.enabled[ id ] = [ ...( state.enabled[ id ] ?? [] ), ...args.slice( 2 ).filter( ( a ) => ! a.startsWith( '--' ) ) ];
+	save();
+} else if ( is( 'iam', 'service-accounts', 'describe' ) ) {
+	if ( ! state.accounts.includes( args[ 3 ] ) ) {
+		fail( `NOT_FOUND: Unknown service account ${ args[ 3 ] }` );
+	}
+} else if ( is( 'iam', 'service-accounts', 'create' ) ) {
+	state.accounts.push( `${ args[ 3 ] }@${ flag( 'project' ) }.iam.gserviceaccount.com` );
+	save();
+} else if ( is( 'iam', 'service-accounts', 'keys', 'create' ) ) {
+	if ( state.keyPolicy ) {
+		fail( 'FAILED_PRECONDITION: Key creation is not allowed on this service account.\n- \'@type\': type.googleapis.com/google.rpc.PreconditionFailure\n  violations:\n  - type: constraints/iam.disableServiceAccountKeyCreation' );
+	}
+	const email = flag( 'iam-account' );
+	const { privateKey } = generateKeyPairSync( 'rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } } );
+	const key = { type: 'service_account', project_id: flag( 'project' ), private_key_id: 'KEY-MARKER-0123456789', private_key: privateKey, client_email: email, token_uri: 'https://oauth2.googleapis.com/token' };
+	writeFileSync( args[ 4 ], JSON.stringify( key, null, 2 ) );
+	process.stderr.write( `created key of type [json] as [${ args[ 4 ] }] for [${ email }]\n` );
+} else {
+	fail( `the fake does not know: ${ args.join( ' ' ) }` );
+}

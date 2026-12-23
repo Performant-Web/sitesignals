@@ -19,6 +19,22 @@
   "engines": {
     "node": ">=22"
   },
+  "cloudflare": {
+    "bindings": {
+      "GOOGLE_SERVICE_ACCOUNT_KEY": {
+        "description": "The contents of the JSON key file from the Google setup step, on one line."
+      },
+      "ALLOWED_GITHUB_LOGIN": {
+        "description": "Your GitHub username, for example octocat. The only account that can sign in to this server."
+      },
+      "MODULES": {
+        "description": "Leave as it is. Which Google products are on."
+      },
+      "ALLOW_WRITES": {
+        "description": "Leave as false. true switches on the tools that remove things at Google."
+      }
+    }
+  },
   "scripts": {
     "dev": "wrangler dev",
     "types": "wrangler types --strict-vars=false",

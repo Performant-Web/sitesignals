@@ -1,5 +1,5 @@
 // The sign-in, for the Workers entry: the consent page, the GitHub sign-in
-// and a plain front page. Everything else under OAuth (tokens, registration,
+// and the front page, which says what the deployment still needs. Everything else under OAuth (tokens, registration,
 // discovery) is answered by Cloudflare's library, which is why this file is
 // Workers-specific.
 //
@@ -17,14 +17,16 @@
 import { AuthorizationError, CimdFetchError, authorizationErrorRedirect, type AuthRequest, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { Hono } from 'hono';
 import { loadModules, type Config, type Module } from '../core/index.js';
-import { consentPage, finishPage, messagePage, type Asked } from './pages.js';
+import { consentPage, finishPage, messagePage, statusPage, type Asked, type Status } from './pages.js';
 
 export interface AuthEnv {
 	OAUTH_PROVIDER: OAuthHelpers;
 	OAUTH_KV: KVNamespace;
 	ALLOWED_GITHUB_LOGIN: string;
-	GITHUB_CLIENT_ID: string;
-	GITHUB_CLIENT_SECRET: string;
+	// The GitHub OAuth App. A deployment starts without them: the app needs
+	// this Worker's address, so it is made after the first deploy.
+	GITHUB_CLIENT_ID?: string;
+	GITHUB_CLIENT_SECRET?: string;
 	GOOGLE_SERVICE_ACCOUNT_KEY: string;
 	MODULES?: string;
 	ALLOW_WRITES?: string;
@@ -35,17 +37,52 @@ export const settings = ( env: Pick<AuthEnv, 'GOOGLE_SERVICE_ACCOUNT_KEY' | 'MOD
 	{ serviceAccountKey: env.GOOGLE_SERVICE_ACCOUNT_KEY, modules: env.MODULES, allowWrites: env.ALLOW_WRITES }
 );
 
-// A setting that cannot work (the key, the modules). Shown on the sign-in
-// page, so the person setting a deployment up reads it there and not as a
-// failed call after signing in. It names the setting, never its value.
+// A setting that cannot work (the key, the modules) or is not there yet
+// (who may sign in, the GitHub OAuth App). Shown on the sign-in page, so the
+// person setting a deployment up reads it there and not as a failed call
+// after signing in. It names the setting, never its value.
 class SetupError extends Error {}
 
-function checkSetup( env: AuthEnv ): Module[] {
+const blank = ( value: string | undefined ): boolean => ! value?.trim();
+
+// What the deployment still needs, in the order it is fixed: first what the
+// deploy itself asks for, then the sign-in that is set up after it.
+function setup( env: AuthEnv ): { status: Status; modules: Module[] } {
+	let modules: Module[];
 	try {
-		return loadModules( settings( env ) );
+		modules = loadModules( settings( env ) );
 	} catch ( error ) {
-		throw new SetupError( ( error as Error ).message );
+		return { status: { state: 'settings', problem: ( error as Error ).message }, modules: [] };
 	}
+	if ( blank( env.ALLOWED_GITHUB_LOGIN ) ) {
+		return { status: { state: 'settings', problem: 'ALLOWED_GITHUB_LOGIN is not set: it is the one GitHub login that may sign in.' }, modules };
+	}
+	const missing = ( [ 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET' ] as const ).filter( ( name ) => blank( env[ name ] ) );
+	return { status: missing.length ? { state: 'sign-in', missing } : { state: 'ready' }, modules };
+}
+
+const noSignIn = ( missing: string[], origin: string ): SetupError => new SetupError( `${ missing.join( ' and ' ) } ${ missing.length > 1 ? 'are' : 'is' } not set: signing in needs a GitHub OAuth App. The steps are at ${ origin }/` );
+
+// Everything in place, or a SetupError that says what is not.
+function checkSetup( env: AuthEnv, origin: string ): Module[] {
+	const { status, modules } = setup( env );
+	if ( status.state === 'settings' ) {
+		throw new SetupError( status.problem );
+	}
+	if ( status.state === 'sign-in' ) {
+		throw noSignIn( status.missing, origin );
+	}
+	return modules;
+}
+
+// The GitHub OAuth App's two values. Read through here wherever GitHub is
+// about to be asked something, so no request leaves with an empty client id.
+function githubApp( env: AuthEnv, origin: string ): { clientId: string; clientSecret: string } {
+	const missing = ( [ 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET' ] as const ).filter( ( name ) => blank( env[ name ] ) );
+	if ( missing.length ) {
+		throw noSignIn( missing, origin );
+	}
+	return { clientId: env.GITHUB_CLIENT_ID!.trim(), clientSecret: env.GITHUB_CLIENT_SECRET!.trim() };
 }
 
 export interface Props {
@@ -97,7 +134,7 @@ async function authorizePage( request: Request, env: AuthEnv ): Promise<Response
 	const parsed = await oauth.parseAuthRequest( request );
 	checkRedirect( parsed );
 	// What each module that is on lets the app do, in the module's own words.
-	const grants = checkSetup( env ).map( ( module ) => module.consent ).filter( Boolean );
+	const grants = checkSetup( env, new URL( request.url ).origin ).map( ( module ) => module.consent ).filter( Boolean );
 	const details = await oauth.describeConsent( parsed );
 	const consent = await oauth.beginConsent( parsed );
 	return html( consentPage( details, consent.handle, grants ), 200, consent.headers );
@@ -111,6 +148,9 @@ async function authorizeDecision( request: Request, env: AuthEnv ): Promise<Resp
 		const denied = await oauth.denyConsent( request, handle );
 		return new Response( null, { status: 302, headers: denied.headers } );
 	}
+	// Before the approval is used up: a deployment that lost its OAuth App
+	// since the page was shown says so, and sends nobody to GitHub.
+	const { clientId } = githubApp( env, new URL( request.url ).origin );
 	const approved = await oauth.approveConsent( request, handle );
 	checkRedirect( approved.request );
 	const { state, headers: bound } = await oauth.beginUpstream( approved.request );
@@ -127,7 +167,7 @@ async function authorizeDecision( request: Request, env: AuthEnv ): Promise<Resp
 	};
 	await env.OAUTH_KV.put( await hopKey( state ), JSON.stringify( hop ), { expirationTtl: HOP_SECONDS } );
 	const github = new URL( 'https://github.com/login/oauth/authorize' );
-	github.searchParams.set( 'client_id', env.GITHUB_CLIENT_ID );
+	github.searchParams.set( 'client_id', clientId );
 	github.searchParams.set( 'redirect_uri', `${ new URL( request.url ).origin }/callback` );
 	github.searchParams.set( 'state', state );
 	github.searchParams.set( 'allow_signup', 'false' );
@@ -136,10 +176,11 @@ async function authorizeDecision( request: Request, env: AuthEnv ): Promise<Resp
 }
 
 async function githubLogin( code: string, origin: string, env: AuthEnv ): Promise<{ id: number; login: string }> {
+	const { clientId, clientSecret } = githubApp( env, origin );
 	const tokenRes = await fetch( 'https://github.com/login/oauth/access_token', {
 		method: 'POST',
 		headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'User-Agent': 'sitesignals' },
-		body: JSON.stringify( { client_id: env.GITHUB_CLIENT_ID, client_secret: env.GITHUB_CLIENT_SECRET, code, redirect_uri: `${ origin }/callback` } ),
+		body: JSON.stringify( { client_id: clientId, client_secret: clientSecret, code, redirect_uri: `${ origin }/callback` } ),
 	} );
 	const token = await tokenRes.json() as { access_token?: string; error?: string; error_description?: string };
 	if ( ! tokenRes.ok || ! token.access_token ) {
@@ -194,6 +235,10 @@ async function callback( request: Request, env: AuthEnv ): Promise<Response> {
 	const state = param( 'state' );
 	const code = param( 'code' );
 	const declined = ! code || Boolean( url.searchParams.get( 'error' ) );
+	if ( ! declined ) {
+		// Before the state is used up: without the OAuth App this cannot finish.
+		githubApp( env, url.origin );
+	}
 
 	const key = await hopKey( state );
 	const hop = state ? await env.OAUTH_KV.get<Hop>( key, 'json' ) : null;
@@ -217,7 +262,10 @@ async function callback( request: Request, env: AuthEnv ): Promise<Response> {
 		return redirect( authorizationErrorRedirect( original, 'access_denied' ), headers );
 	}
 	const user = await githubLogin( code, url.origin, env );
-	if ( ! env.ALLOWED_GITHUB_LOGIN || user.login.toLowerCase() !== env.ALLOWED_GITHUB_LOGIN.trim().toLowerCase() ) {
+	// Checked here whatever the front page or the consent page said earlier:
+	// with nobody named, nobody gets in.
+	const allowed = ( env.ALLOWED_GITHUB_LOGIN ?? '' ).trim().toLowerCase();
+	if ( ! allowed || user.login.toLowerCase() !== allowed ) {
 		// The refused login is logged and nothing about it is stored.
 		console.log( JSON.stringify( { event: 'signin_refused', login: user.login, at: new Date().toISOString() } ) );
 		return redirect( authorizationErrorRedirect( original, 'access_denied', 'This GitHub account is not allowed to use this deployment.' ), headers );
@@ -239,7 +287,7 @@ export const signIn = new Hono<{ Bindings: AuthEnv }>();
 signIn.get( '/authorize', ( c ) => authorizePage( c.req.raw, c.env ) );
 signIn.post( '/authorize', ( c ) => authorizeDecision( c.req.raw, c.env ) );
 signIn.on( [ 'GET', 'POST' ], '/callback', ( c ) => callback( c.req.raw, c.env ) );
-signIn.get( '/', ( c ) => html( messagePage( 'sitesignals', `This is a private MCP server. Add ${ new URL( c.req.url ).origin }/mcp to your client as a remote MCP server to use it.` ) ) );
+signIn.get( '/', ( c ) => html( statusPage( setup( c.env ).status, new URL( c.req.url ).origin ) ) );
 signIn.notFound( () => new Response( 'Not found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } } ) );
 
 signIn.onError( ( error ) => {

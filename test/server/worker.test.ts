@@ -12,6 +12,7 @@ import { env, exports } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forgetTokens } from '../../src/core/google.js';
 import { forgetSites } from '../../src/core/search-console/client.js';
+import { statusPage } from '../../src/server/pages.js';
 import { redirectAllowed } from '../../src/server/signin.js';
 import worker from '../../src/server/workers.js';
 import { SITES, SITES_ROUTE, fakeFetch, googleToken, json, serviceAccountKey, sitesList, type FakeFetch } from '../helpers.js';
@@ -159,6 +160,12 @@ function mcp( method: string, params: unknown, token?: string, e: Env = testEnv,
 		headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...( token ? { Authorization: `Bearer ${ token }` } : {} ) },
 		body: JSON.stringify( { jsonrpc: '2.0', id: 1, method, params } ),
 	} ), e );
+}
+
+// A valid request for the consent page, from a client registered in `e`.
+async function authorizeRequest( e: Env = testEnv ): Promise<Request> {
+	const { client_id: clientId } = await ( await register( CALLBACK, e ) ).json() as { client_id: string };
+	return new Request( `${ ORIGIN }/authorize?${ new URLSearchParams( { response_type: 'code', client_id: clientId, redirect_uri: CALLBACK, state: 's', code_challenge: await s256( 'v'.repeat( 50 ) ), code_challenge_method: 'S256' } ) }` );
 }
 
 const granted = async ( e: Env = testEnv ): Promise<string[]> => ( await e.OAUTH_KV.list() ).keys.map( ( k ) => k.name ).filter( ( name ) => /^(grant|token):/.test( name ) );
@@ -366,6 +373,143 @@ describe( 'when something fails', () => {
 	} );
 } );
 
+describe( 'the front page', () => {
+	const front = async ( e: Env = testEnv, via: Send = send ): Promise<{ status: number; text: string; headers: Headers }> => {
+		const res = await via( new Request( `${ ORIGIN }/` ), e );
+		return { status: res.status, text: await res.text(), headers: res.headers };
+	};
+	// What must never be on a public page: who may sign in, the OAuth App,
+	// the service account, anything of the key, what the key can read.
+	const PRIVATE = [ 'octocat', 'test-client-id', 'test-client-secret', 'reader@example', 'PRIVATE KEY', 'sc-domain:', 'shop.example.org' ];
+	const withoutPrivate = ( text: string ): void => {
+		for ( const secret of PRIVATE ) {
+			expect( text, secret ).not.toContain( secret );
+		}
+	};
+
+	it( 'gives the address to add when everything is set, and nothing about who or what', async () => {
+		const { status, text, headers } = await front();
+		expect( status ).toBe( 200 );
+		expect( text ).toContain( 'This sitesignals server is ready' );
+		expect( text ).toContain( `<code>${ ORIGIN }/mcp</code>` );
+		expect( text ).toContain( `claude mcp add --transport http sitesignals ${ ORIGIN }/mcp` );
+		withoutPrivate( text );
+		// Nothing was asked of Google or GitHub to draw it.
+		expect( net.calls ).toHaveLength( 0 );
+		expect( headers.get( 'Content-Security-Policy' ) ).toBe( "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'" );
+		expect( headers.get( 'Cache-Control' ) ).toBe( 'no-store' );
+		expect( text ).toContain( '<meta name="robots" content="noindex">' );
+		expect( text ).not.toContain( '<script' );
+	} );
+
+	it.each( [
+		[ 'neither', { GITHUB_CLIENT_ID: undefined, GITHUB_CLIENT_SECRET: undefined }, [ 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET' ] ],
+		[ 'blank ones', { GITHUB_CLIENT_ID: ' ', GITHUB_CLIENT_SECRET: '' }, [ 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET' ] ],
+		[ 'only the id', { GITHUB_CLIENT_SECRET: undefined }, [ 'GITHUB_CLIENT_SECRET' ] ],
+	] )( 'gives the steps for the GitHub OAuth App, with this Worker\'s address, when it has %s', async ( _, without, missing ) => {
+		const { status, text } = await front( { ...testEnv, ...without } );
+		expect( status ).toBe( 200 );
+		expect( text ).toContain( 'One step left: the sign-in' );
+		expect( text ).toContain( 'href="https://github.com/settings/applications/new"' );
+		expect( text ).toContain( `Homepage URL: <code>${ ORIGIN }</code>` );
+		expect( text ).toContain( `<code>${ ORIGIN }/callback</code>` );
+		expect( text ).toContain( `Still missing: ${ missing.map( ( name ) => `<code>${ name }</code>` ).join( ', ' ) }.` );
+		// Not offered as ready while nobody can sign in.
+		expect( text ).not.toContain( `${ ORIGIN }/mcp` );
+		withoutPrivate( text );
+	} );
+
+	it( 'names a key that cannot work, and shows nothing of it', async () => {
+		const { status, text } = await front( { ...testEnv, GOOGLE_SERVICE_ACCOUNT_KEY: '{"type":"service_account","note":"MARKER-IN-THE-KEY"}' } );
+		expect( status ).toBe( 200 );
+		expect( text ).toContain( 'This sitesignals server is not set up yet' );
+		expect( text ).toContain( 'GOOGLE_SERVICE_ACCOUNT_KEY has no client_email or private_key' );
+		expect( text ).not.toContain( 'MARKER-IN-THE-KEY' );
+		expect( text ).not.toContain( `${ ORIGIN }/mcp` );
+		const cut = await front( { ...testEnv, GOOGLE_SERVICE_ACCOUNT_KEY: 'MARKER-IN-THE-KEY' } );
+		expect( cut.text ).toContain( 'GOOGLE_SERVICE_ACCOUNT_KEY is not JSON (it is 17 characters long)' );
+		expect( cut.text ).not.toContain( 'MARKER-IN-THE-KEY' );
+	} );
+
+	it( 'says what the deploy asked for before what comes after it', async () => {
+		// No key and no OAuth App: the key is named, the OAuth App can wait.
+		const none = await front( { ...testEnv, GOOGLE_SERVICE_ACCOUNT_KEY: '', GITHUB_CLIENT_ID: undefined, GITHUB_CLIENT_SECRET: undefined } );
+		expect( none.text ).toContain( 'GOOGLE_SERVICE_ACCOUNT_KEY is not set' );
+		expect( none.text ).not.toContain( 'One step left' );
+		for ( const login of [ '', '  ' ] ) {
+			const unnamed = await front( { ...testEnv, ALLOWED_GITHUB_LOGIN: login, GITHUB_CLIENT_ID: undefined } );
+			expect( unnamed.text ).toContain( 'ALLOWED_GITHUB_LOGIN is not set' );
+			expect( unnamed.text ).not.toContain( 'One step left' );
+		}
+	} );
+
+	it( 'escapes everything it is given, in every state', () => {
+		const origin = 'https://a.example"><script>alert(1)</script>';
+		const pages = [
+			statusPage( { state: 'settings', problem: 'MODULES: "<script>alert(2)</script>" is not a module' }, origin ),
+			statusPage( { state: 'sign-in', missing: [ '<script>alert(3)</script>' ] }, origin ),
+			statusPage( { state: 'ready' }, origin ),
+		];
+		for ( const page of pages ) {
+			expect( page ).not.toContain( '<script' );
+			expect( page ).not.toContain( 'example">' );
+			expect( page ).toContain( '&#60;script&#62;' );
+		}
+	} );
+
+	it( 'is the same as deployed', async () => {
+		const { status, text } = await front( testEnv, dispatch );
+		expect( status ).toBe( 200 );
+		expect( text ).toContain( `<code>${ ORIGIN }/mcp</code>` );
+		withoutPrivate( text );
+	} );
+} );
+
+describe( 'before the GitHub OAuth App is set', () => {
+	const bare = (): Env => ( { ...testEnv, GITHUB_CLIENT_ID: undefined, GITHUB_CLIENT_SECRET: undefined } );
+	const toGitHub = (): number => net.calls.filter( ( c ) => c.url.includes( 'github.com' ) ).length;
+
+	it( 'does not start a sign-in: the consent page says what is missing and where the steps are', async () => {
+		const page = await send( await authorizeRequest( bare() ), bare() );
+		expect( page.status ).toBe( 500 );
+		const text = await page.text();
+		expect( text ).toContain( 'This server is not set up yet' );
+		expect( text ).toContain( `GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET are not set: signing in needs a GitHub OAuth App. The steps are at ${ ORIGIN }/.` );
+		expect( text ).not.toContain( 'name="handle"' );
+		expect( logs.find( ( l ) => l.event === 'error' ) ).toMatchObject( { where: 'settings', error: expect.stringContaining( 'GITHUB_CLIENT_ID' ) as string } );
+		expect( toGitHub() ).toBe( 0 );
+	} );
+
+	it( 'sends nobody to GitHub from a consent page shown while it was still set', async () => {
+		const request = await authorizeRequest();
+		const page = await send( request );
+		const handle = /name="handle" value="([^"]+)"/.exec( await page.text() )![ 1 ]!;
+		const approved = await send( new Request( request.url, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: cookies( page ) },
+			body: new URLSearchParams( { handle, decision: 'approve' } ),
+		} ), bare() );
+		expect( approved.status ).toBe( 500 );
+		expect( approved.headers.get( 'Location' ) ).toBeNull();
+		expect( await approved.text() ).toContain( 'GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET are not set' );
+	} );
+
+	it( 'asks GitHub nothing at the callback, and grants nothing', async () => {
+		const { state, cookie } = await approve();
+		const done = await send( new Request( callbackUrl( state ), { headers: { Cookie: cookie } } ), { ...testEnv, GITHUB_CLIENT_SECRET: undefined } );
+		expect( done.status ).toBe( 500 );
+		expect( await done.text() ).toContain( 'GITHUB_CLIENT_SECRET is not set' );
+		expect( toGitHub() ).toBe( 0 );
+		expect( await granted() ).toEqual( [] );
+	} );
+
+	it( 'still answers discovery and refuses a call with no token', async () => {
+		const meta = await send( new Request( `${ ORIGIN }/.well-known/oauth-authorization-server` ), bare() );
+		expect( meta.status ).toBe( 200 );
+		expect( ( await mcp( 'tools/list', {}, undefined, bare() ) ).status ).toBe( 401 );
+	} );
+} );
+
 describe( 'sign-in that changes browsers', () => {
 	// The client's own window approves; GitHub's answer opens in the default
 	// browser, which has none of this Worker's cookies.
@@ -477,12 +621,26 @@ describe( 'sign-in', () => {
 		expect( JSON.stringify( stored.keys ) ).not.toContain( 'someone-else' );
 	} );
 
-	it( 'lets nobody in while no login is named', async () => {
+	it( 'lets nobody in while no login is named: the sign-in does not start', async () => {
 		for ( const login of [ '', '   ' ] ) {
-			const { back } = await signIn( { ...testEnv, ALLOWED_GITHUB_LOGIN: login } );
-			expect( back.searchParams.get( 'error' ) ).toBe( 'access_denied' );
-			expect( back.searchParams.get( 'code' ) ).toBeNull();
+			const unnamed = { ...testEnv, ALLOWED_GITHUB_LOGIN: login };
+			const page = await send( await authorizeRequest( unnamed ), unnamed );
+			expect( page.status ).toBe( 500 );
+			const text = await page.text();
+			expect( text ).toContain( 'ALLOWED_GITHUB_LOGIN is not set' );
+			expect( text ).not.toContain( 'name="handle"' );
 		}
+	} );
+
+	it( 'lets nobody in when the login is taken away halfway through a sign-in', async () => {
+		// The consent page was shown and approved while a login was named.
+		const { state, cookie } = await approve();
+		const done = await send( new Request( callbackUrl( state ), { headers: { Cookie: cookie } } ), { ...testEnv, ALLOWED_GITHUB_LOGIN: '   ' } );
+		expect( done.status ).toBe( 302 );
+		const back = new URL( done.headers.get( 'Location' )! );
+		expect( back.searchParams.get( 'error' ) ).toBe( 'access_denied' );
+		expect( back.searchParams.get( 'code' ) ).toBeNull();
+		expect( await granted() ).toEqual( [] );
 	} );
 
 	it( 'matches the allowed login whatever its capitals', async () => {

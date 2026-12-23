@@ -17,6 +17,8 @@ const SITES_TTL = 5 * 60_000;
 export interface SiteEntry {
 	siteUrl: string;
 	permissionLevel: string;
+	// Set for a creator profile (sc-creator-profile:): its platform and handle.
+	platformProperty?: { platform?: string; handle?: string };
 }
 
 export interface SearchAnalyticsRow {
@@ -24,12 +26,15 @@ export interface SearchAnalyticsRow {
 	clicks: number;
 	impressions: number;
 	ctr: number;
-	position: number;
+	// Not sent for the generativeAi scope, nor for discover and googleNews.
+	position?: number;
 }
 
 export interface SearchAnalyticsResponse {
 	rows?: SearchAnalyticsRow[];
 	responseAggregationType?: string;
+	// With dataState all or hourly_all: where the data still being counted begins.
+	metadata?: { firstIncompleteDate?: string; firstIncompleteHour?: string };
 }
 
 export interface SearchConsole {

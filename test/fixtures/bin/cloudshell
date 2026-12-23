@@ -1,0 +1,7 @@
+#!/usr/bin/env node
+// A stand-in for Cloud Shell's cloudshell command: logs the call like the fake gcloud does.
+
+import { appendFileSync } from 'node:fs';
+import process from 'node:process';
+
+appendFileSync( process.env.FAKE_GCLOUD_LOG, `${ JSON.stringify( [ 'cloudshell', ...process.argv.slice( 2 ) ] ) }\n` );

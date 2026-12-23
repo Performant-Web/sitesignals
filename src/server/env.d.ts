@@ -3,6 +3,10 @@
 interface ExtraEnv {
 	// Put there by the OAuth library for the sign-in pages.
 	OAUTH_PROVIDER: import( '@cloudflare/workers-oauth-provider' ).OAuthHelpers;
+	// Secrets a deploy does not require: the GitHub OAuth App for sign-in,
+	// set after the first deploy (the Worker's front page says how).
+	GITHUB_CLIENT_ID?: string;
+	GITHUB_CLIENT_SECRET?: string;
 }
 
 interface Env extends ExtraEnv {}
