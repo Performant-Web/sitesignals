@@ -16,7 +16,8 @@ const throwawayKey = JSON.stringify( {
 //   workers: the core and the hosted server, inside workerd, the runtime
 //            Cloudflare runs.
 //   node:    bin/stdio.mjs, started as a real program by a real MCP client,
-//            and bin/verify.mjs, run as the program it is.
+//            and bin/verify.mjs and bin/setup.mjs, run as the programs they
+//            are (setup with a fake gcloud first on PATH).
 export default defineConfig( {
 	test: {
 		projects: [

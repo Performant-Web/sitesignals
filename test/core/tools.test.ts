@@ -35,8 +35,12 @@ const queries = ( net: FakeFetch ): Record<string, unknown>[] => net.to( 'search
 describe( 'search_analytics request body', () => {
 	it( 'passes every field through unchanged', () => {
 		const body = {
-			startDate: '2026-11-01', endDate: '2026-11-28', dimensions: [ 'query', 'device' ], type: 'web',
-			dimensionFilterGroups: [ { groupType: 'and', filters: [ { dimension: 'page', operator: 'equals', expression: 'https://example.com/guides/past-due-actions' } ] } ],
+			startDate: '2026-11-01', endDate: '2026-11-28', dimensions: [ 'query', 'device' ], type: 'web', scope: 'generativeAi',
+			dimensionFilterGroups: [ {
+				groupType: 'and',
+				filters: [ { dimension: 'page', operator: 'equals', expression: 'https://example.com/guides/past-due-actions' } ],
+				filterLists: [ { dimension: 'country', expressions: [ 'usa', 'can' ] } ],
+			} ],
 			aggregationType: 'byPage', rowLimit: 250, startRow: 500, dataState: 'all',
 		};
 		const sent = searchAnalyticsBody( { siteUrl: SITE, ...structuredClone( body ) }, NOW );
@@ -46,23 +50,53 @@ describe( 'search_analytics request body', () => {
 		expect( searchAnalyticsBody( { siteUrl: SITE, ...structuredClone( body ), fields: 'rows(keys)' }, NOW ) ).toEqual( body );
 	} );
 
+	it( 'sends a value Google adds later exactly as given, in any case', () => {
+		const body = {
+			startDate: '2026-11-01', endDate: '2026-11-28', dimensions: [ 'brandedClassification', 'someFutureDimension' ], type: 'someFutureType', scope: 'SOME_FUTURE_SCOPE',
+			dimensionFilterGroups: [ { groupType: 'or', filters: [ { dimension: 'someFutureDimension', operator: 'someFutureOperator', expression: 'x' } ], filterLists: [ { dimension: 'searchAppearance', expressions: [ 'VIDEO' ] } ] } ],
+			aggregationType: 'byNewsShowcasePanel', dataState: 'HOURLY_ALL', rowLimit: 10,
+		};
+		expect( searchAnalyticsBody( structuredClone( body ), NOW ) ).toEqual( body );
+	} );
+
+	it( 'takes a group with filterLists alone, and fills only its groupType', () => {
+		const sent = searchAnalyticsBody( { dimensionFilterGroups: [ { filterLists: [ { dimension: 'device', expressions: [ 'MOBILE', 'TABLET' ] } ] } ] }, NOW );
+		expect( sent.dimensionFilterGroups ).toEqual( [ { groupType: 'and', filterLists: [ { dimension: 'device', expressions: [ 'MOBILE', 'TABLET' ] } ] } ] );
+	} );
+
+	it( 'fills type only when both type and searchType are left out', () => {
+		expect( searchAnalyticsBody( { searchType: 'image' }, NOW ) ).toEqual( { startDate: '2026-11-13', endDate: '2026-12-10', searchType: 'image', rowLimit: 1000 } );
+		expect( searchAnalyticsBody( { searchType: 'image', type: 'image' }, NOW ) ).toMatchObject( { searchType: 'image', type: 'image' } );
+	} );
+
 	it( 'fills only the fields left out', () => {
 		expect( searchAnalyticsBody( {}, NOW ) ).toEqual( { startDate: '2026-11-13', endDate: '2026-12-10', type: 'web', rowLimit: 1000 } );
 		expect( searchAnalyticsBody( { endDate: '2026-11-30', rowLimit: 5 }, NOW ) ).toEqual( { startDate: '2026-11-03', endDate: '2026-11-30', type: 'web', rowLimit: 5 } );
 	} );
 
 	it.each( [
-		[ { dimensions: [ 'page', 'keyword' ] }, /^dimensions\[1\]: must be one of date, query, page/ ],
+		[ { dimensions: [ 'page', '' ] }, /^dimensions\[1\]: required, a non-empty string/ ],
+		[ { dimensions: [ 'page', 'page' ] }, /^dimensions: each dimension can be listed once/ ],
 		[ { dimensions: 'page' }, /^dimensions: must be an array/ ],
 		[ { startDate: '12/01/2026' }, /^startDate: must be a date as YYYY-MM-DD/ ],
 		[ { startDate: '2026-12-05', endDate: '2026-12-01' }, /^startDate: 2026-12-05 is after endDate/ ],
 		[ { rowLimit: 30000 }, /^rowLimit: must be a whole number from 1 to 25000/ ],
 		[ { startRow: -1 }, /^startRow:/ ],
-		[ { type: 'shopping' }, /^type: must be one of web, image/ ],
-		[ { dataState: 'fresh' }, /^dataState:/ ],
-		[ { aggregationType: 'bySite' }, /^aggregationType:/ ],
-		[ { searchType: 'web' }, /^searchType: not a field of search_analytics\. Fields: siteUrl, startDate, endDate/ ],
-		[ { dimensionFilterGroups: [ { filters: [ { dimension: 'page', operator: 'like', expression: 'x' } ] } ] }, /^dimensionFilterGroups\[0\]\.filters\[0\]\.operator: must be one of contains/ ],
+		[ { type: 7 }, /^type: required, a non-empty string/ ],
+		[ { scope: '' }, /^scope: required, a non-empty string/ ],
+		[ { searchType: [ 'web' ] }, /^searchType: required, a non-empty string/ ],
+		[ { dataState: ' ' }, /^dataState:/ ],
+		[ { aggregationType: null }, /^aggregationType:/ ],
+		[ { search_type: 'web' }, /^search_type: not a field of search_analytics\. Fields: siteUrl, startDate, endDate/ ],
+		[ { dimensionFilterGroups: [ { filters: [ { dimension: 'page', operator: '', expression: 'x' } ] } ] }, /^dimensionFilterGroups\[0\]\.filters\[0\]\.operator: required/ ],
+		[ { dimensionFilterGroups: [ { filters: [ { dimension: 'page', expression: 'x', value: 'y' } ] } ] }, /^dimensionFilterGroups\[0\]\.filters\[0\]\.value: not a field\. Fields: dimension, operator, expression/ ],
+		[ { dimensionFilterGroups: [ { groupType: 'and' } ] }, /^dimensionFilterGroups\[0\]: needs filters, filterLists or both/ ],
+		[ { dimensionFilterGroups: [ { filter: [] } ] }, /^dimensionFilterGroups\[0\]\.filter: not a field\. Fields: groupType, filters, filterLists/ ],
+		[ { dimensionFilterGroups: [ { filterLists: [ { dimension: 'country', expressions: [ 'usa' ], operator: 'equals' } ] } ] }, /^dimensionFilterGroups\[0\]\.filterLists\[0\]\.operator: not a field\. Fields: dimension, expressions/ ],
+		[ { dimensionFilterGroups: [ { filterLists: [ { dimension: 'country', expressions: [] } ] } ] }, /^dimensionFilterGroups\[0\]\.filterLists\[0\]\.expressions: must be a non-empty array/ ],
+		[ { dimensionFilterGroups: [ { filterLists: [ { dimension: 'country', expressions: [ 'usa', '' ] } ] } ] }, /^dimensionFilterGroups\[0\]\.filterLists\[0\]\.expressions\[1\]: required/ ],
+		[ { dimensionFilterGroups: [ { filterLists: [ { expressions: [ 'usa' ] } ] } ] }, /^dimensionFilterGroups\[0\]\.filterLists\[0\]\.dimension: required/ ],
+		[ { dimensionFilterGroups: [ { filterLists: [] } ] }, /^dimensionFilterGroups\[0\]\.filterLists: must be a non-empty array/ ],
 		[ { dimensionFilterGroups: [ { filters: [ { dimension: 'page' } ] } ] }, /^dimensionFilterGroups\[0\]\.filters\[0\]\.expression: required/ ],
 		[ { dimensionFilterGroups: [ { filters: [] } ] }, /^dimensionFilterGroups\[0\]\.filters: must be a non-empty array/ ],
 		[ { fields: '' }, /^fields: must be a non-empty string/ ],
@@ -80,6 +114,26 @@ describe( 'the tools', () => {
 		for ( const schema of schemas ) {
 			expect( schema.additionalProperties ).toBe( false );
 		}
+	} );
+
+	it( 'list no enum for a value of Google\'s, so a client cannot refuse one Google added later', async () => {
+		const { modules } = await setup();
+		const enums: string[] = [];
+		const walk = ( node: unknown, at: string ): void => {
+			if ( node && typeof node === 'object' ) {
+				for ( const [ key, value ] of Object.entries( node ) ) {
+					if ( key === 'enum' ) {
+						enums.push( at );
+					}
+					walk( value, `${ at }.${ key }` );
+				}
+			}
+		};
+		for ( const tool of modules.flatMap( ( m ) => m.tools ) ) {
+			walk( tool.inputSchema, tool.name );
+		}
+		// metric is top_movers' own choice, not a value sent to Google.
+		expect( enums ).toEqual( [ 'top_movers.properties.metric' ] );
 	} );
 
 	it( 'sites lists what the credential can read, as Google answered', async () => {
@@ -104,6 +158,16 @@ describe( 'the tools', () => {
 		expect( logs ).toEqual( [ { event: 'tool', tool: 'search_analytics', params: args, login: 'octocat', at: '2026-12-12T11:07:00.000Z', ms: 0, google: 200, ok: true } ] );
 	} );
 
+	it( 'returns Google\'s 400 for a value it does not know as a tool error, in Google\'s words', async () => {
+		const refused = json( { error: { code: 400, message: 'Invalid value at \'search_analytics_query_request.type\' (type.googleapis.com/wmx.api.searchanalytics.SearchType), "shopping"', status: 'INVALID_ARGUMENT' } }, 400 );
+		const { net, logs, call } = await setup( [ [ 'searchAnalytics/query', refused ] ] );
+		const result = await call( 'search_analytics', { siteUrl: SITE, type: 'shopping' } );
+		expect( result.isError ).toBe( true );
+		expect( text( result ) ).toMatch( /^searchanalytics\.query: Google answered 400 INVALID_ARGUMENT: Invalid value at 'search_analytics_query_request\.type'.*"shopping"/ );
+		expect( queries( net )[ 0 ] ).toMatchObject( { type: 'shopping' } );
+		expect( logs[ 0 ] ).toMatchObject( { ok: false, google: 400 } );
+	} );
+
 	it( 'pages with startRow', async () => {
 		const { net, call } = await setup( [ [ 'searchAnalytics/query', json( { rows: [] } ) ] ] );
 		await call( 'search_analytics', { siteUrl: SITE, dimensions: [ 'query' ], rowLimit: 25000, startRow: 25000 } );
@@ -112,9 +176,9 @@ describe( 'the tools', () => {
 
 	it( 'rejects an invalid request before anything reaches Google', async () => {
 		const { net, logs, call } = await setup();
-		const result = await call( 'search_analytics', { siteUrl: SITE, dimensions: [ 'keyword' ] } );
+		const result = await call( 'search_analytics', { siteUrl: SITE, dimensions: [ 'page' ], rowLimit: 0 } );
 		expect( result.isError ).toBe( true );
-		expect( text( result ) ).toMatch( /^Refused\. dimensions\[0\]: must be one of/ );
+		expect( text( result ) ).toMatch( /^Refused\. rowLimit: must be a whole number/ );
 		expect( net.calls ).toHaveLength( 0 );
 		expect( logs[ 0 ] ).toMatchObject( { ok: false, google: 0 } );
 	} );
@@ -421,8 +485,27 @@ describe( 'compare_periods', () => {
 		expect( result.rows ).toEqual( [] );
 	} );
 
+	it( 'joins on a dimension this code has never heard of, and passes scope, searchType and filter lists to both periods', async () => {
+		const { net, call } = await setup( [ [ 'searchAnalytics/query', json( {} ) ] ] );
+		const filter = [ { filterLists: [ { dimension: 'country', expressions: [ 'usa', 'can' ] } ] } ];
+		await call( 'compare_periods', { siteUrl: SITE, dimensions: [ 'someFutureDimension' ], searchType: 'discover', scope: 'generativeAi', dimensionFilterGroups: filter } );
+		const sent = queries( net );
+		expect( sent ).toHaveLength( 2 );
+		for ( const q of sent ) {
+			expect( q ).toMatchObject( { dimensions: [ 'someFutureDimension' ], searchType: 'discover', scope: 'generativeAi', dimensionFilterGroups: [ { groupType: 'and', ...filter[ 0 ] } ] } );
+			expect( q ).not.toHaveProperty( 'type' );
+		}
+	} );
+
+	it( 'answers null, not NaN, for a position Google did not send (the generativeAi scope)', async () => {
+		const { call } = await setup( [ [ 'searchAnalytics/query', ( c ) => json( { rows: [ { keys: [ 'https://example.com/a' ], clicks: ( c.body as { startDate: string } ).startDate === '2026-11-13' ? 7 : 3, impressions: 50, ctr: 0.1 } ] } ) ] ] );
+		const result = data( await call( 'compare_periods', { siteUrl: SITE, dimensions: [ 'page' ], scope: 'generativeAi' } ) );
+		expect( result.rows ).toEqual( [ { keys: [ 'https://example.com/a' ], current: { clicks: 7, impressions: 50, ctr: 0.1, position: null }, previous: { clicks: 3, impressions: 50, ctr: 0.1, position: null }, change: { clicks: 4, impressions: 0, ctr: 0, position: null } } ] );
+	} );
+
 	it.each( [
-		[ { dimensions: [ 'date' ] }, /^Refused\. dimensions\[0\]: must be one of query, page, country, device, searchAppearance/ ],
+		[ { dimensions: [ 'date' ] }, /^Refused\. dimensions\[0\]: date cannot be joined across two periods/ ],
+		[ { dimensions: [ 'query', 'hour' ] }, /^Refused\. dimensions\[1\]: hour cannot be joined across two periods/ ],
 		[ { dimensions: [] }, /dimensions: at least one/ ],
 		[ { compareStartDate: '2026-01-01' }, /compareStartDate, compareEndDate: give both or neither/ ],
 		[ { compareStartDate: '2026-02-01', compareEndDate: '2026-01-01' }, /compareStartDate: 2026-02-01 is after compareEndDate/ ],
@@ -473,11 +556,20 @@ describe( 'page_history', () => {
 		expect( queries( net ).every( ( q ) => q.dataState === 'all' ) ).toBe( true );
 	} );
 
+	it( 'gives null where Google sent no position, and passes scope and searchType to every call', async () => {
+		const { net, call } = await setup( [ [ 'searchAnalytics/query', ( c ) => json( { rows: [ { keys: ( c.body as { dimensions?: string[] } ).dimensions ? [ '2026-12-10' ] : undefined, clicks: 1, impressions: 9, ctr: 0.111 } ] } ) ] ] );
+		const result = data( await call( 'page_history', { siteUrl: SITE, page: PAGE, queries: 0, scope: 'generativeAi', searchType: 'web' } ) );
+		expect( result.totals ).toEqual( { clicks: 1, impressions: 9, ctr: 0.111, position: null } );
+		expect( result.days ).toEqual( [ { date: '2026-12-10', clicks: 1, impressions: 9, ctr: 0.111, position: null } ] );
+		expect( queries( net ).every( ( q ) => q.scope === 'generativeAi' && q.searchType === 'web' && ! ( 'type' in q ) ) ).toBe( true );
+	} );
+
 	it.each( [
 		[ {}, /page: required/ ],
 		[ { page: '/guides/past-due-actions' }, /page: must be a full URL/ ],
 		[ { page: PAGE, queries: 5000 }, /queries: must be a whole number from 0 to 1000/ ],
 		[ { page: PAGE, dimensions: [ 'query' ] }, /dimensions: not a field of page_history/ ],
+		[ { page: PAGE, scope: '' }, /scope: required, a non-empty string/ ],
 	] )( 'refuses %j before anything reaches Google', async ( args, message ) => {
 		const { net, call } = await setup();
 		expect( text( await call( 'page_history', { siteUrl: SITE, ...args } ) ) ).toMatch( message );
@@ -508,8 +600,16 @@ describe( 'top_movers', () => {
 		expect( queries( net ).every( ( q ) => JSON.stringify( q.dimensions ) === '["query"]' && q.rowLimit === 5000 ) ).toBe( true );
 	} );
 
+	it( 'takes any other dimension, scope and searchType, and sends them as given', async () => {
+		const { net, call } = await setup( routes() );
+		await call( 'top_movers', { siteUrl: SITE, dimension: 'brandedClassification', scope: 'generativeAi', type: 'webMultimodal' } );
+		expect( queries( net ).every( ( q ) => JSON.stringify( q.dimensions ) === '["brandedClassification"]' && q.scope === 'generativeAi' && q.type === 'webMultimodal' ) ).toBe( true );
+	} );
+
 	it.each( [
-		[ { dimension: 'country' }, /dimension: must be one of page, query/ ],
+		[ { dimension: 'date' }, /dimension: date cannot be joined across two periods/ ],
+		[ { dimension: 'hour' }, /dimension: hour cannot be joined across two periods/ ],
+		[ { dimension: '' }, /dimension: required, a non-empty string/ ],
 		[ { days: 0 }, /days: must be a whole number from 1 to 180/ ],
 		[ { metric: 'position' }, /metric: must be one of clicks, impressions/ ],
 		[ { limit: 500 }, /limit: must be a whole number from 1 to 100/ ],
