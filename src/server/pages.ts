@@ -23,7 +23,9 @@ const shell = ( title: string, body: string ): string => `<!doctype html>
 ${ body }
 </html>`;
 
-export function consentPage( details: ConsentDescription, handle: string ): string {
+// `grants` is one sentence per module that is on: what the app will be able
+// to do. They are this server's own words, escaped all the same.
+export function consentPage( details: ConsentDescription, handle: string, grants: string[] ): string {
 	const name = escapeHtml( details.clientName || 'An app' );
 	const origin = details.clientDomain
 		? `Published by <strong>${ escapeHtml( details.clientDomain ) }</strong>.`
@@ -31,7 +33,7 @@ export function consentPage( details: ConsentDescription, handle: string ): stri
 	return shell( `Allow ${ details.clientName || 'this app' }?`, `<h1>Allow ${ name } to use this sitesignals server?</h1>
 <p>${ origin } Access will be sent to <strong>${ escapeHtml( details.redirectHost ) }</strong>.</p>
 ${ details.redirectIsLoopback ? '<p class="warn"><strong>This sends access to an app on your computer.</strong> Continue only if you just started signing in from it.</p>' : '' }
-<p>It will be able to read every Search Console property this server's Google service account has been added to: search numbers, index status and sitemaps. Submitting a sitemap asks for confirmation each time.</p>
+${ grants.map( ( grant ) => `<p>${ escapeHtml( grant ) }</p>` ).join( '\n' ) }
 <p>Next you sign in with GitHub. Only this server's one allowed account gets in.</p>
 <form method="post">
 	<input type="hidden" name="handle" value="${ escapeHtml( handle ) }">

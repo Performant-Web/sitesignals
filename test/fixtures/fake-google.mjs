@@ -1,6 +1,8 @@
-// Loaded before bin/stdio.mjs in the tests (node --import): Google is
-// answered here, so the program under test is the real one and nothing
-// reaches the network. Every request is appended to FAKE_GOOGLE_LOG.
+// Loaded before bin/stdio.mjs and bin/verify.mjs in the tests (node
+// --import): Google is answered here, so the program under test is the real
+// one and nothing reaches the network. Every request is appended to
+// FAKE_GOOGLE_LOG. FAKE_GOOGLE_UNVERIFIED=true makes the Site Verification
+// API answer as it does before the DNS record is live.
 
 import { appendFileSync } from 'node:fs';
 import process from 'node:process';
@@ -29,6 +31,20 @@ globalThis.fetch = async ( input, init = {} ) => {
 		return json( { rows: [ { keys: [ 'wp cron' ], clicks: 1, impressions: 9, ctr: 0.11, position: 4 } ], asked: body } );
 	}
 	if ( method === 'DELETE' && url.includes( '/sitemaps/' ) ) {
+		return new Response( null, { status: 204 } );
+	}
+	if ( method === 'POST' && url === 'https://www.googleapis.com/siteVerification/v1/token' ) {
+		const { verificationMethod } = JSON.parse( init.body );
+		return json( { method: verificationMethod, token: verificationMethod === 'META' ? '<meta name="google-site-verification" content="made-up-token" />' : 'google-site-verification=made-up-token' } );
+	}
+	if ( method === 'POST' && url.startsWith( 'https://www.googleapis.com/siteVerification/v1/webResource?' ) ) {
+		const { site } = JSON.parse( init.body );
+		return process.env.FAKE_GOOGLE_UNVERIFIED === 'true'
+			? json( { error: { code: 400, message: 'The necessary verification token could not be found on your site.', status: 'INVALID_ARGUMENT' } }, 400 )
+			: json( { id: encodeURIComponent( site.identifier ), site, owners: [ 'reader@example.iam.gserviceaccount.com' ] } );
+	}
+	// sites.add: the URL ends with the property, where sitemaps go deeper.
+	if ( method === 'PUT' && /\/webmasters\/v3\/sites\/[^/]+$/.test( url ) ) {
 		return new Response( null, { status: 204 } );
 	}
 	return json( { error: { code: 404, message: `the test does not answer ${ method } ${ url }`, status: 'NOT_FOUND' } }, 404 );

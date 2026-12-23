@@ -1,14 +1,15 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { forgetTokens } from '../../src/core/google.js';
-import { callTool, loadModules, type CallLog } from '../../src/core/index.js';
+import { AVAILABLE, callTool, loadModules, type CallLog, type Module, type Registry } from '../../src/core/index.js';
 import { forgetSites } from '../../src/core/search-console/client.js';
 import { searchAnalyticsBody } from '../../src/core/search-console/tools.js';
 import { InvalidInput } from '../../src/core/tool.js';
-import { SITES, SITES_ROUTE, fakeFetch, googleToken, json, serviceAccountKey, sitesList, type FakeFetch } from '../helpers.js';
+import { SERVICE_ACCOUNT, SITES, SITES_ROUTE, fakeFetch, googleToken, json, serviceAccountKey, sitesList, type FakeFetch } from '../helpers.js';
 
 const NOW = Date.parse( '2026-12-12T11:07:00Z' );
 const SITE = 'sc-domain:example.com';
-const READ_TOOLS = [ 'sites', 'search_analytics', 'compare_periods', 'page_history', 'top_movers', 'inspect_url', 'sitemaps_list', 'sitemaps_get', 'sitemaps_submit', 'site_info' ];
+const READ_TOOLS = [ 'sites', 'search_analytics', 'compare_periods', 'page_history', 'top_movers', 'inspect_url', 'sitemaps_list', 'sitemaps_get', 'sitemaps_submit', 'site_info', 'access' ];
+const EVERY_MODULE = Object.keys( AVAILABLE ).join( ',' );
 
 beforeEach( () => {
 	forgetTokens();
@@ -17,12 +18,13 @@ beforeEach( () => {
 
 type Result = Awaited<ReturnType<typeof callTool>>;
 
-async function setup( routes: Parameters<typeof fakeFetch>[ 0 ] = [], settings: { allowWrites?: string | boolean; modules?: string } = {} ): Promise<{ net: FakeFetch; logs: CallLog[]; names: string[]; schemas: Record<string, unknown>[]; call: ( name: string, args: Record<string, unknown> ) => Promise<Result> }> {
-	const net = fakeFetch( [ [ 'oauth2.googleapis.com/token', googleToken() ], [ SITES_ROUTE, sitesList() ], ...routes ] );
-	const modules = loadModules( { serviceAccountKey: await serviceAccountKey(), fetcher: net.fetch, ...settings } );
+async function setup( routes: Parameters<typeof fakeFetch>[ 0 ] = [], settings: { allowWrites?: string | boolean; modules?: string } = {}, registry?: Registry ): Promise<{ net: FakeFetch; logs: CallLog[]; modules: Module[]; names: string[]; schemas: Record<string, unknown>[]; call: ( name: string, args: Record<string, unknown> ) => Promise<Result> }> {
+	// Routes given by a test come first, so one can answer for sites.list itself.
+	const net = fakeFetch( [ [ 'oauth2.googleapis.com/token', googleToken() ], ...routes, [ SITES_ROUTE, sitesList() ] ] );
+	const modules = loadModules( { serviceAccountKey: await serviceAccountKey(), fetcher: net.fetch, ...settings }, registry );
 	const logs: CallLog[] = [];
 	const tools = modules.flatMap( ( m ) => m.tools );
-	return { net, logs, names: tools.map( ( t ) => t.name ), schemas: tools.map( ( t ) => t.inputSchema ), call: ( name, args ) => callTool( name, args, { modules, login: 'octocat', log: ( l ) => logs.push( l ), now: () => NOW } ) };
+	return { net, logs, modules, names: tools.map( ( t ) => t.name ), schemas: tools.map( ( t ) => t.inputSchema ), call: ( name, args ) => callTool( name, args, { modules, login: 'octocat', log: ( l ) => logs.push( l ), now: () => NOW } ) };
 }
 
 const text = ( result: Result ): string => ( result.content[ 0 ] as { text: string } ).text;
@@ -39,8 +41,9 @@ describe( 'search_analytics request body', () => {
 		};
 		const sent = searchAnalyticsBody( { siteUrl: SITE, ...structuredClone( body ) }, NOW );
 		expect( sent ).toEqual( body );
-		// The site is in the URL, never in the body.
+		// The site is in the URL, never in the body, and so is fields.
 		expect( sent ).not.toHaveProperty( 'siteUrl' );
+		expect( searchAnalyticsBody( { siteUrl: SITE, ...structuredClone( body ), fields: 'rows(keys)' }, NOW ) ).toEqual( body );
 	} );
 
 	it( 'fills only the fields left out', () => {
@@ -62,6 +65,8 @@ describe( 'search_analytics request body', () => {
 		[ { dimensionFilterGroups: [ { filters: [ { dimension: 'page', operator: 'like', expression: 'x' } ] } ] }, /^dimensionFilterGroups\[0\]\.filters\[0\]\.operator: must be one of contains/ ],
 		[ { dimensionFilterGroups: [ { filters: [ { dimension: 'page' } ] } ] }, /^dimensionFilterGroups\[0\]\.filters\[0\]\.expression: required/ ],
 		[ { dimensionFilterGroups: [ { filters: [] } ] }, /^dimensionFilterGroups\[0\]\.filters: must be a non-empty array/ ],
+		[ { fields: '' }, /^fields: must be a non-empty string/ ],
+		[ { fields: [ 'rows' ] }, /^fields: must be a non-empty string/ ],
 	] )( 'rejects %j naming Google\'s field', ( args, message ) => {
 		expect( () => searchAnalyticsBody( args, NOW ) ).toThrow( InvalidInput );
 		expect( () => searchAnalyticsBody( args, NOW ) ).toThrow( message );
@@ -69,21 +74,12 @@ describe( 'search_analytics request body', () => {
 } );
 
 describe( 'the tools', () => {
-	it( 'are the seven API methods, sites and the three conveniences; sitemaps_delete is off by default', async () => {
+	it( 'are the seven API methods, sites, the three conveniences and access; sitemaps_delete is off by default', async () => {
 		const { names, schemas } = await setup();
 		expect( names ).toEqual( READ_TOOLS );
 		for ( const schema of schemas ) {
 			expect( schema.additionalProperties ).toBe( false );
 		}
-	} );
-
-	it( 'take siteUrl, every one but sites', async () => {
-		const { names, schemas } = await setup( [], { allowWrites: 'true' } );
-		names.forEach( ( name, i ) => {
-			const schema = schemas[ i ] as { required?: string[]; properties: Record<string, unknown> };
-			expect( Boolean( schema.properties.siteUrl ), name ).toBe( name !== 'sites' );
-			expect( ( schema.required ?? [] ).includes( 'siteUrl' ), name ).toBe( name !== 'sites' );
-		} );
 	} );
 
 	it( 'sites lists what the credential can read, as Google answered', async () => {
@@ -124,36 +120,79 @@ describe( 'the tools', () => {
 	} );
 } );
 
-describe( 'a site the credential cannot read', () => {
-	const valid: Record<string, Record<string, unknown>> = {
-		search_analytics: {}, compare_periods: {}, top_movers: {}, site_info: {}, sitemaps_list: {},
-		page_history: { page: 'https://other.com/a' },
-		inspect_url: { inspectionUrl: 'https://other.com/a' },
-		sitemaps_get: { feedpath: 'https://other.com/sitemap.xml' },
-		sitemaps_submit: { feedpath: 'https://other.com/sitemap.xml', confirm: true },
-		sitemaps_delete: { feedpath: 'https://other.com/sitemap.xml', confirm: true },
-	};
+// Every tool is in exactly one of these two tables, and the first test below
+// fails for one that is in neither. A tool that reads private data is GATED:
+// it names the argument its module gates on, and a request for something the
+// credential cannot read. A tool that takes no such argument is UNGATED, with
+// the reason: it lists what can be read, or it reads public data.
+interface Gated {
+	resource: string;
+	// Something the credential cannot read, and how the refusal begins.
+	other: string;
+	refusal: RegExp;
+	missing: RegExp;
+	// The rest of a request that is otherwise valid.
+	args: Record<string, unknown>;
+}
+const site = ( args: Record<string, unknown> = {} ): Gated => ( {
+	resource: 'siteUrl', other: 'sc-domain:other.com', args,
+	refusal: /^Refused\. siteUrl: "sc-domain:other\.com" is not a property this service account can read/,
+	missing: /^Refused\. siteUrl: required/,
+} );
+const GATED: Record<string, Gated> = {
+	search_analytics: site(), compare_periods: site(), top_movers: site(), site_info: site(), sitemaps_list: site(),
+	page_history: site( { page: 'https://other.com/a' } ),
+	inspect_url: site( { inspectionUrl: 'https://other.com/a' } ),
+	sitemaps_get: site( { feedpath: 'https://other.com/sitemap.xml' } ),
+	sitemaps_submit: site( { feedpath: 'https://other.com/sitemap.xml', confirm: true } ),
+	sitemaps_delete: site( { feedpath: 'https://other.com/sitemap.xml', confirm: true } ),
+};
+const UNGATED: Record<string, 'lists' | 'public'> = { sites: 'lists', access: 'lists' };
+// What may be fetched while refusing: the sign-in, and each module's own list.
+const LISTS = [ '/token', '/webmasters/v3/sites' ];
 
-	it( 'is refused by every tool, and nothing is asked of Google about it', async () => {
-		const { net, logs, names, call } = await setup( [], { allowWrites: 'true' } );
-		const takeSite = names.filter( ( n ) => n !== 'sites' );
-		expect( takeSite.sort() ).toEqual( Object.keys( valid ).sort() );
-		for ( const name of takeSite ) {
-			const result = await call( name, { siteUrl: 'sc-domain:other.com', ...valid[ name ] } );
-			expect( result.isError, name ).toBe( true );
-			expect( text( result ), name ).toMatch( /^Refused\. siteUrl: "sc-domain:other\.com" is not a property this service account can read/ );
-		}
-		// Only the sign-in and the list of sites were fetched: no URL names the refused site.
-		expect( net.calls.every( ( c ) => c.url.endsWith( '/token' ) || c.url.endsWith( '/webmasters/v3/sites' ) ) ).toBe( true );
-		expect( JSON.stringify( net.calls.map( ( c ) => [ c.url, c.body ] ) ) ).not.toContain( 'other.com' );
-		expect( logs.every( ( l ) => l.ok === false && /not a property/.test( l.error ?? '' ) ) ).toBe( true );
+describe( 'something the credential cannot read', () => {
+	const everything = (): ReturnType<typeof setup> => setup( [], { allowWrites: 'true', modules: EVERY_MODULE } );
+
+	it( 'every tool of every module is listed as gated or not', async () => {
+		const { names } = await everything();
+		expect( [ ...names ].sort() ).toEqual( [ ...Object.keys( GATED ), ...Object.keys( UNGATED ) ].sort() );
+		expect( Object.keys( GATED ).filter( ( name ) => name in UNGATED ) ).toEqual( [] );
 	} );
 
-	it( 'is refused when the site is left out', async () => {
-		const { net, names, call } = await setup( [], { allowWrites: 'true' } );
-		for ( const name of names.filter( ( n ) => n !== 'sites' ) ) {
-			const result = await call( name, { ...valid[ name ] } );
-			expect( text( result ), name ).toMatch( /^Refused\. siteUrl: required/ );
+	it( 'a gated tool requires its resource, and an ungated one does not take it', async () => {
+		const { names, schemas } = await everything();
+		const resources = new Set( Object.values( GATED ).map( ( g ) => g.resource ) );
+		names.forEach( ( name, i ) => {
+			const schema = schemas[ i ] as { required?: string[]; properties: Record<string, unknown> };
+			const gate = GATED[ name ];
+			if ( gate ) {
+				expect( Boolean( schema.properties[ gate.resource ] ), name ).toBe( true );
+				expect( ( schema.required ?? [] ).includes( gate.resource ), name ).toBe( true );
+			} else {
+				expect( Object.keys( schema.properties ).filter( ( key ) => resources.has( key ) ), name ).toEqual( [] );
+			}
+		} );
+	} );
+
+	it( 'is refused by every gated tool, and nothing is asked of Google about it', async () => {
+		const { net, logs, call } = await everything();
+		for ( const [ name, gate ] of Object.entries( GATED ) ) {
+			const result = await call( name, { [ gate.resource ]: gate.other, ...gate.args } );
+			expect( result.isError, name ).toBe( true );
+			expect( text( result ), name ).toMatch( gate.refusal );
+		}
+		// Only the sign-in and the lists were fetched: no URL or body names what was refused.
+		expect( net.calls.filter( ( c ) => ! LISTS.some( ( end ) => c.url.endsWith( end ) ) ).map( ( c ) => c.url ) ).toEqual( [] );
+		expect( JSON.stringify( net.calls.map( ( c ) => [ c.url, c.body ] ) ) ).not.toContain( 'other.com' );
+		expect( logs ).toHaveLength( Object.keys( GATED ).length );
+		expect( logs.every( ( l ) => l.ok === false && /is not a .* this service account can read/.test( l.error ?? '' ) ) ).toBe( true );
+	} );
+
+	it( 'is refused when the resource is left out, before anything is fetched', async () => {
+		const { net, call } = await everything();
+		for ( const [ name, gate ] of Object.entries( GATED ) ) {
+			expect( text( await call( name, { ...gate.args } ) ), name ).toMatch( gate.missing );
 		}
 		expect( net.calls ).toHaveLength( 0 );
 	} );
@@ -164,8 +203,147 @@ describe( 'a site the credential cannot read', () => {
 	} );
 
 	it( 'still answers for a site that is in the list', async () => {
-		const { call } = await setup( [ [ 'googleapis.com', json( { siteUrl: SITE, permissionLevel: 'siteRestrictedUser' } ) ] ] );
+		const { call } = await setup( [ [ 'sc-domain%3Aexample.com', json( { siteUrl: SITE, permissionLevel: 'siteRestrictedUser' } ) ] ] );
 		expect( data( await call( 'site_info', { siteUrl: SITE } ) ) ).toEqual( { siteUrl: SITE, permissionLevel: 'siteRestrictedUser' } );
+	} );
+} );
+
+describe( 'tool names', () => {
+	// search-console came first and keeps its plain names; core has the one
+	// tool that belongs to no product.
+	const prefix = ( module: string ): string => `${ module.replace( /-/g, '_' ) }_`;
+
+	it( 'start with the module\'s name, outside search-console and core', async () => {
+		const { modules } = await setup( [], { allowWrites: 'true', modules: EVERY_MODULE } );
+		expect( modules.at( -1 )!.name ).toBe( 'core' );
+		for ( const module of modules.filter( ( m ) => m.name !== 'search-console' && m.name !== 'core' ) ) {
+			for ( const name of [ ...module.tools.map( ( t ) => t.name ), ...Object.keys( module.off ) ] ) {
+				expect( name.startsWith( prefix( module.name ) ), `${ name } of ${ module.name }` ).toBe( true );
+			}
+		}
+	} );
+
+	it( 'cannot be used by two modules: the deployment does not start', async () => {
+		const twice: Registry = { ...AVAILABLE, extra: ( deps ) => ( { ...AVAILABLE[ 'search-console' ]!( deps ), name: 'extra' } ) };
+		const key = await serviceAccountKey();
+		expect( () => loadModules( { serviceAccountKey: key, modules: 'search-console,extra' }, twice ) ).toThrow( 'The tool name "sites" is used by both search-console and extra.' );
+		// A switched-off tool keeps its name too.
+		const off: Registry = { ...AVAILABLE, extra: ( deps ) => ( { ...AVAILABLE[ 'search-console' ]!( deps ), name: 'extra', tools: [], off: { sitemaps_delete: 'off' } } ) };
+		expect( () => loadModules( { serviceAccountKey: key, modules: 'search-console,extra' }, off ) ).toThrow( 'The tool name "sitemaps_delete" is used by both search-console and extra.' );
+	} );
+} );
+
+describe( 'fields', () => {
+	const FIELD_TOOLS: Record<string, Record<string, unknown>> = {
+		search_analytics: {}, site_info: {}, sitemaps_list: {},
+		inspect_url: { inspectionUrl: 'https://example.com/a' },
+		sitemaps_get: { feedpath: 'https://example.com/sitemap.xml' },
+	};
+
+	it( 'is taken by the five tools that read through one API method, and by no other', async () => {
+		const { names, schemas } = await setup( [], { allowWrites: 'true' } );
+		const taking = names.filter( ( _, i ) => 'fields' in ( schemas[ i ] as { properties: Record<string, unknown> } ).properties );
+		expect( taking.sort() ).toEqual( Object.keys( FIELD_TOOLS ).sort() );
+	} );
+
+	it( 'reaches Google in the URL as given, and is absent when left out', async () => {
+		const { net, call } = await setup( [ [ 'sc-domain%3Aexample.com', json( {} ) ], [ 'index:inspect', json( {} ) ] ] );
+		for ( const [ name, args ] of Object.entries( FIELD_TOOLS ) ) {
+			expect( ( await call( name, { siteUrl: SITE, ...args } ) ).isError, name ).toBeUndefined();
+			expect( ( await call( name, { siteUrl: SITE, ...args, fields: 'a(b,c)' } ) ).isError, name ).toBeUndefined();
+		}
+		const asked = net.calls.filter( ( c ) => ! LISTS.some( ( end ) => c.url.endsWith( end ) ) ).map( ( c ) => new URL( c.url ).searchParams.get( 'fields' ) );
+		expect( asked ).toEqual( Object.keys( FIELD_TOOLS ).flatMap( () => [ null, 'a(b,c)' ] ) );
+		// Never in a request body.
+		expect( JSON.stringify( net.calls.map( ( c ) => c.body ) ) ).not.toContain( 'a(b,c)' );
+	} );
+
+	it.each( [ '', '   ', 5, [ 'rows' ], null ] )( 'is refused as %j before anything reaches Google', async ( fields ) => {
+		const { net, call } = await setup();
+		for ( const [ name, args ] of Object.entries( FIELD_TOOLS ) ) {
+			expect( text( await call( name, { siteUrl: SITE, ...args, fields } ) ), name ).toMatch( /^Refused\. fields: must be a non-empty string/ );
+		}
+		expect( net.calls ).toHaveLength( 0 );
+	} );
+
+	it.each( [ 'sites', 'compare_periods', 'page_history', 'top_movers', 'sitemaps_submit', 'access' ] )( 'is not a field of %s', async ( name ) => {
+		const { call } = await setup();
+		expect( text( await call( name, { fields: 'rows', confirm: true } ) ) ).toMatch( new RegExp( `fields: not a field of ${ name }` ) );
+	} );
+} );
+
+describe( 'access', () => {
+	const HOW = `Make ${ SERVICE_ACCOUNT } a user of the property in Search Console (Settings, Users and permissions). If Search Console answers "email not found", run bin/verify.mjs from the sitesignals repo: it makes the service account an owner of the site through Google's Site Verification API.`;
+
+	it( 'says what each module can read, asked of Google afresh', async () => {
+		const { net, logs, call } = await setup();
+		await call( 'sites', {} );
+		expect( data( await call( 'access', {} ) ) ).toEqual( {
+			serviceAccount: SERVICE_ACCOUNT,
+			modules: [ { module: 'search-console', on: true, resource: 'siteUrl', listTool: 'sites', canRead: [ 'sc-domain:example.com', 'https://shop.example.org/' ] } ],
+		} );
+		expect( net.to( '/webmasters/v3/sites$' ) ).toHaveLength( 2 );
+		expect( logs.at( -1 ) ).toMatchObject( { tool: 'access', ok: true, google: 200 } );
+	} );
+
+	it( 'names the email and the page when nothing can be read yet', async () => {
+		const { call } = await setup( [ [ SITES_ROUTE, json( {} ) ] ] );
+		expect( data( await call( 'access', {} ) ).modules ).toEqual( [ { module: 'search-console', on: true, resource: 'siteUrl', listTool: 'sites', canRead: [], howToAdd: HOW } ] );
+	} );
+
+	it( 'does not count an unverified property as readable', async () => {
+		const { call } = await setup( [ [ SITES_ROUTE, json( { siteEntry: [ { siteUrl: 'sc-domain:unverified.example', permissionLevel: 'siteUnverifiedUser' } ] } ) ] ] );
+		expect( data( await call( 'access', {} ) ).modules ).toMatchObject( [ { canRead: [], howToAdd: HOW } ] );
+	} );
+
+	// Two made-up modules beside the real one: one whose list fails, one that is off.
+	const broken: Registry[ string ] = ( deps ) => {
+		const real = AVAILABLE[ 'search-console' ]!( deps );
+		let status = 0;
+		return {
+			...real, name: 'broken', tools: [], off: {},
+			access: () => {
+				status = 403;
+				return Promise.reject( new Error( 'things.list: Google answered 403 PERMISSION_DENIED: The API is not enabled.' ) );
+			},
+			lastStatus: () => status,
+			resetStatus: () => {
+				status = 0;
+			},
+		};
+	};
+	const registry: Registry = { ...AVAILABLE, broken, spare: broken };
+
+	it( 'reports one module\'s failure and still answers for the others', async () => {
+		const { logs, call } = await setup( [], { modules: 'search-console,broken' }, registry );
+		const result = await call( 'access', {} );
+		expect( result.isError ).toBeUndefined();
+		expect( data( result ).modules ).toEqual( [
+			{ module: 'search-console', on: true, resource: 'siteUrl', listTool: 'sites', canRead: [ 'sc-domain:example.com', 'https://shop.example.org/' ] },
+			{ module: 'broken', on: true, error: 'things.list: Google answered 403 PERMISSION_DENIED: The API is not enabled.' },
+			{ module: 'spare', on: false, turnOn: 'Add spare to MODULES and deploy (hosted: MODULES in wrangler.jsonc; local: the MODULES environment variable).' },
+		] );
+		// The log has the worst status any module got.
+		expect( logs[ 0 ] ).toMatchObject( { tool: 'access', ok: true, google: 403 } );
+	} );
+
+	it( 'answers with Google\'s own words when the list itself is refused', async () => {
+		const { call } = await setup( [ [ SITES_ROUTE, json( { error: { code: 403, message: 'Google Search Console API has not been used in project 123 before or it is disabled.', status: 'PERMISSION_DENIED' } }, 403 ) ] ] );
+		const result = await call( 'access', {} );
+		expect( result.isError ).toBeUndefined();
+		expect( data( result ).modules ).toEqual( [ { module: 'search-console', on: true, error: 'sites.list: Google answered 403 PERMISSION_DENIED: Google Search Console API has not been used in project 123 before or it is disabled.' } ] );
+	} );
+
+	it( 'takes no arguments', async () => {
+		const { net, call } = await setup();
+		expect( text( await call( 'access', { siteUrl: SITE } ) ) ).toMatch( /^Refused\. siteUrl: not a field of access/ );
+		expect( net.calls ).toHaveLength( 0 );
+	} );
+
+	it( 'never has a token or the key in its answer or its log', async () => {
+		const { logs, call } = await setup();
+		const result = await call( 'access', {} );
+		expect( `${ text( result ) }${ JSON.stringify( logs ) }` ).not.toMatch( /google-token|PRIVATE KEY/ );
 	} );
 } );
 
@@ -373,6 +551,21 @@ describe( 'errors and the log', () => {
 		expect( JSON.stringify( logs ) ).not.toMatch( /google-token|PRIVATE KEY/ );
 	} );
 
+	it( 'adds nothing to an error the module has no hint for', async () => {
+		const { call } = await setup( [ [ 'sc-domain%3Aexample.com', json( { error: { code: 404, message: 'Not found.', status: 'NOT_FOUND' } }, 404 ) ] ] );
+		expect( text( await call( 'site_info', { siteUrl: SITE } ) ) ).toBe( 'sites.get: Google answered 404 NOT_FOUND: Not found.' );
+	} );
+
+	it( 'takes the words for a status from the module the tool belongs to', async () => {
+		const hinted: Registry = { 'search-console': ( deps ) => ( { ...AVAILABLE[ 'search-console' ]!( deps ), hint: ( status ) => ( status === 429 ? 'This module counts its quota its own way.' : undefined ) } ) };
+		const quota = json( { error: { code: 429, message: 'Quota exceeded.', status: 'RESOURCE_EXHAUSTED' } }, 429 );
+		const denied = json( { error: { code: 403, message: 'No.', status: 'PERMISSION_DENIED' } }, 403 );
+		const first = await setup( [ [ 'sc-domain%3Aexample.com', quota ] ], {}, hinted );
+		expect( text( await first.call( 'site_info', { siteUrl: SITE } ) ) ).toBe( 'sites.get: Google answered 429 RESOURCE_EXHAUSTED: Quota exceeded. This module counts its quota its own way.' );
+		const second = await setup( [ [ 'sc-domain%3Aexample.com', denied ] ], {}, hinted );
+		expect( text( await second.call( 'site_info', { siteUrl: SITE } ) ) ).toBe( 'sites.get: Google answered 403 PERMISSION_DENIED: No.' );
+	} );
+
 	it( 'answers an unknown tool with the list', async () => {
 		const { call } = await setup();
 		expect( text( await call( 'request_indexing', {} ) ) ).toMatch( /Unknown tool "request_indexing"\. Tools: sites, search_analytics/ );
@@ -380,11 +573,23 @@ describe( 'errors and the log', () => {
 } );
 
 describe( 'modules', () => {
-	it( 'loads search-console when MODULES is empty or names it', async () => {
+	it( 'loads search-console when MODULES is empty or names it, and core after it', async () => {
 		const key = await serviceAccountKey();
 		for ( const modules of [ undefined, '', 'search-console', ' search-console , search-console ' ] ) {
-			expect( loadModules( { serviceAccountKey: key, modules } ).map( ( m ) => m.name ) ).toEqual( [ 'search-console' ] );
+			expect( loadModules( { serviceAccountKey: key, modules } ).map( ( m ) => m.name ) ).toEqual( [ 'search-console', 'core' ] );
 		}
+	} );
+
+	it( 'does not take core, or a property of every object, as a module name', async () => {
+		const key = await serviceAccountKey();
+		for ( const name of [ 'core', 'constructor', 'toString', '__proto__' ] ) {
+			expect( () => loadModules( { serviceAccountKey: key, modules: name } ), name ).toThrow( `MODULES: "${ name }" is not a module of this version. It has: search-console.` );
+		}
+	} );
+
+	it( 'gives every module a sentence for the consent page, core excepted', async () => {
+		const modules = loadModules( { serviceAccountKey: await serviceAccountKey() } );
+		expect( modules.map( ( m ) => [ m.name, Boolean( m.consent ) ] ) ).toEqual( [ [ 'search-console', true ], [ 'core', false ] ] );
 	} );
 
 	it( 'says which module this version does not have', async () => {

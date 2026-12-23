@@ -16,7 +16,7 @@
 
 import { AuthorizationError, CimdFetchError, authorizationErrorRedirect, type AuthRequest, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { Hono } from 'hono';
-import { loadModules, type Config } from '../core/index.js';
+import { loadModules, type Config, type Module } from '../core/index.js';
 import { consentPage, finishPage, messagePage, type Asked } from './pages.js';
 
 export interface AuthEnv {
@@ -40,9 +40,9 @@ export const settings = ( env: Pick<AuthEnv, 'GOOGLE_SERVICE_ACCOUNT_KEY' | 'MOD
 // failed call after signing in. It names the setting, never its value.
 class SetupError extends Error {}
 
-function checkSetup( env: AuthEnv ): void {
+function checkSetup( env: AuthEnv ): Module[] {
 	try {
-		loadModules( settings( env ) );
+		return loadModules( settings( env ) );
 	} catch ( error ) {
 		throw new SetupError( ( error as Error ).message );
 	}
@@ -96,10 +96,11 @@ async function authorizePage( request: Request, env: AuthEnv ): Promise<Response
 	const oauth = env.OAUTH_PROVIDER;
 	const parsed = await oauth.parseAuthRequest( request );
 	checkRedirect( parsed );
-	checkSetup( env );
+	// What each module that is on lets the app do, in the module's own words.
+	const grants = checkSetup( env ).map( ( module ) => module.consent ).filter( Boolean );
 	const details = await oauth.describeConsent( parsed );
 	const consent = await oauth.beginConsent( parsed );
-	return html( consentPage( details, consent.handle ), 200, consent.headers );
+	return html( consentPage( details, consent.handle, grants ), 200, consent.headers );
 }
 
 async function authorizeDecision( request: Request, env: AuthEnv ): Promise<Response> {

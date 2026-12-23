@@ -64,10 +64,9 @@ export async function callTool( name: string, args: Record<string, unknown>, { m
 		}
 		if ( e instanceof GoogleError ) {
 			line( false, e.status, e.message );
-			const hint = e.status === 403
-				? ' The service account does not have this permission on the property (a Restricted user can only read).'
-				: e.status === 429 ? ' That is Google\'s quota: wait before trying again.' : '';
-			return failure( `${ e.message }${ hint }` );
+			// The module knows who has to be added where; a quota is the same everywhere.
+			const hint = module.hint?.( e.status ) ?? ( e.status === 429 ? 'That is Google\'s quota: wait before trying again.' : '' );
+			return failure( `${ e.message }${ hint ? ` ${ hint }` : '' }` );
 		}
 		const message = ( e as Error ).message || String( e );
 		line( false, module.lastStatus(), message );

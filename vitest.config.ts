@@ -15,7 +15,8 @@ const throwawayKey = JSON.stringify( {
 // outbound request is answered by the test.
 //   workers: the core and the hosted server, inside workerd, the runtime
 //            Cloudflare runs.
-//   node:    bin/stdio.mjs, started as a real program by a real MCP client.
+//   node:    bin/stdio.mjs, started as a real program by a real MCP client,
+//            and bin/verify.mjs, run as the program it is.
 export default defineConfig( {
 	test: {
 		projects: [
@@ -37,7 +38,7 @@ export default defineConfig( {
 				],
 				test: { name: 'workers', include: [ 'test/core/**/*.test.ts', 'test/server/**/*.test.ts' ] },
 			},
-			{ test: { name: 'node', environment: 'node', include: [ 'test/stdio.test.mjs' ] } },
+			{ test: { name: 'node', environment: 'node', include: [ 'test/*.test.mjs' ] } },
 		],
 	},
 } );

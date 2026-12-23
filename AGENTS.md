@@ -6,12 +6,13 @@ An MCP server that gives an AI agent what Google knows about a site. Search Cons
 
 - **The core runs anywhere.** `src/core/` uses web standard APIs only (`fetch`, Web Crypto) and the MCP SDK. No `node:` imports, no Workers APIs, no Hono. `tsconfig.lib.json` builds it without Node or Workers types and a lint rule bans the imports, so a slip fails `npm run check`.
 - **Thin pass-through.** A tool that is an API method takes that method's own request fields. Validate fields, fill only the ones left out, return Google's answer as it came. The conveniences (`compare_periods`, `page_history`, `top_movers`) are a few `search_analytics` calls joined; they add arithmetic, never opinions.
-- **Every tool takes `siteUrl`, and a site the credential cannot read is refused.** The list is the credential's own (`sites.list`), read through `allowed()` in `src/core/search-console/client.ts`. A new tool goes through it, and a test checks every tool does.
+- **A tool that reads private data takes its module's resource, and one the credential cannot list is refused.** `siteUrl` for Search Console, read through `allowed()` in `src/core/search-console/client.ts`; each module has its own list and its own gate. A tool that reads public data takes any URL. A test lists every tool as gated or not, and fails for one that is missing.
+- **A module is given a credential, never the key.** `loadModules` turns the key into a `Credential` (an email and a way to a token for a scope) once, and that is all a module sees.
 - **Read-only by default.** A tool that changes something at Google is marked `write: true` and refuses to run without `confirm: true`, before anything is sent. One that removes something is also `destructive: true` and is not offered at all unless `ALLOW_WRITES=true`.
 - **Hosted, one person per deployment.** Sign-in is GitHub, and exactly `ALLOWED_GITHUB_LOGIN` gets in; empty lets nobody in. A refused login is logged and nothing about it is stored.
 - **Nothing person-specific in the repo.** No property, login, account id or namespace id in code or in `wrangler.jsonc`: those are each deployment's secrets. Never commit a secret, a key file or `.dev.vars`.
 - **Logs never hold a token or a key.** One JSON line per tool call (tool, parameters, who, time, duration, Google's status), per sign-in and per failure (`"event":"error"`, with where it happened).
-- **One module per folder** under `src/core/`, registered in `src/core/index.ts`. Google product names are used only to describe ("for Google Search Console"), never in the project's own names.
+- **One module per folder** under `src/core/`, registered in `src/core/index.ts`. A tool outside `search-console` starts with its module's name (`ga4_run_report`); a name used twice stops the deployment from starting. A tool that is one API method also takes `fields`, Google's partial response. Google product names are used only to describe ("for Google Search Console"), never in the project's own names.
 - **Boring.** Dependencies: the MCP SDK, Hono, and Cloudflare's OAuth library for the Workers entry. A new one needs its reason in the pull request.
 - **Not published.** `package.json` stays `"private": true` until the publishing issue. Do not run `npm publish`.
 - **Every code change is high risk** (`.github/labeler.yml`): this holds a Google key and signs people in. Mike approves each pull request.
@@ -24,6 +25,7 @@ src/core/                 what both entries share: web standards only
   mcp.ts                  the MCP server, tool calls and the log line
   tool.ts, dates.ts       tool and module types, validators, date helpers
   index.ts                loadModules: which modules a deployment has on
+  access.ts               the access tool: what each module can read, and what to add where
   search-console/         client (the API and the site check), tools, compare
 src/server/
   app.ts                  the MCP endpoint as a Hono app, the same on every host
@@ -33,6 +35,7 @@ bin/stdio.mjs             the local entry: stdio, reads its settings from the en
 docs/HOSTING.md           what each host needs; turning a deployment off
 test/core/, test/server/  Vitest inside workerd; Google and GitHub are answered by the tests
 test/stdio.test.mjs       the real program, started by the MCP SDK's client, on Node
+test/verify.test.mjs      bin/verify.mjs, run as the program it is, on Node
 wrangler.jsonc            the Workers settings, the same for every deployment
 ```
 
@@ -41,8 +44,9 @@ wrangler.jsonc            the Workers settings, the same for every deployment
 `npm run check` runs lint, typecheck, the tests and a dry-run build; CI runs the same. `npm test` builds `dist/core` first, because the stdio tests run the built program. Tests never reach the network: `test/helpers.ts` has the fake `fetch` and a throwaway key, and `test/fixtures/fake-google.mjs` answers for the stdio program.
 
 - A change to a tool needs a test that it passes fields through unchanged and rejects bad ones by Google's field name.
-- A new tool needs to be in the per-site refusal test in `test/core/tools.test.ts` (it fails until the tool is listed there).
+- A new tool needs to be in one of the two tables in `test/core/tools.test.ts`: `GATED`, with the resource it takes and a request to refuse, or `UNGATED`, with the reason. The test fails until it is.
+- A new module needs `consent`, `access()` and, where Google's 403 has a fix, `hint()`; `test/fixtures/fake-google.mjs` answers for it.
 - A change to sign-in needs a test through `worker.fetch` (`test/server/worker.test.ts`). Its "as deployed" tests go through workerd's own dispatch instead, with the execution context Cloudflare gives; a change to how the entry, the OAuth library and the endpoint are joined needs one there.
-- A change to `bin/stdio.mjs` needs a test in `test/stdio.test.mjs`.
+- A change to `bin/stdio.mjs` needs a test in `test/stdio.test.mjs`; one to `bin/verify.mjs`, in `test/verify.test.mjs`.
 
 Nothing is deployed from GitHub. Deploys are `npx wrangler deploy` by the deployment's owner, or Workers Builds in their own Cloudflare account.

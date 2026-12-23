@@ -2,10 +2,11 @@
 // own request fields, plus `sites`, which lists the properties. Three
 // conveniences (compare_periods, page_history, top_movers) are a few
 // search_analytics calls joined together. Every tool but `sites` takes
-// siteUrl, and a site the credential cannot read is refused.
+// siteUrl, and a site the credential cannot read is refused. The five that
+// read through one API method also take `fields`, Google's partial response.
 
 import { addDays, daysBetween, settledDate } from '../dates.js';
-import { InvalidInput, date, enumOf, httpUrl, integer, known, oneOf, text, type Tool } from '../tool.js';
+import { InvalidInput, date, enumOf, fieldsProperty, httpUrl, integer, known, oneOf, selector, text, type Tool } from '../tool.js';
 import type { SearchConsole } from './client.js';
 import { compareRows, movers, previousPeriod, type Period } from './compare.js';
 
@@ -129,12 +130,14 @@ function shared( args: Record<string, unknown>, rowLimit: number ): Record<strin
 	return body;
 }
 
-const QUERY_FIELDS = [ 'siteUrl', 'startDate', 'endDate', 'dimensions', 'type', 'dimensionFilterGroups', 'aggregationType', 'rowLimit', 'startRow', 'dataState' ];
+const QUERY_FIELDS = [ 'siteUrl', 'startDate', 'endDate', 'dimensions', 'type', 'dimensionFilterGroups', 'aggregationType', 'rowLimit', 'startRow', 'dataState', 'fields' ];
 
 // Checks a searchanalytics.query request body and fills the fields left out.
-// Errors name the field as Google names it.
+// Errors name the field as Google names it. `fields` is checked here and
+// travels in the URL, not in the body.
 export function searchAnalyticsBody( args: Record<string, unknown>, now: number ): Record<string, unknown> {
 	known( args, QUERY_FIELDS, 'search_analytics' );
+	selector( args.fields );
 	const body: Record<string, unknown> = { ...period( args, now, 28 ) };
 	if ( args.dimensions !== undefined ) {
 		body.dimensions = dimensions( args.dimensions, DIMENSIONS );
@@ -177,11 +180,12 @@ export function tools( sc: SearchConsole, { allowWrites }: { allowWrites: boolea
 					rowLimit: { type: 'integer', minimum: 1, maximum: 25000, description: 'Rows to return. Default 1000.' },
 					startRow: { type: 'integer', minimum: 0, description: 'Zero-based row to start from, for paging.' },
 					dataState: dataStateField,
+					fields: fieldsProperty,
 				},
 			},
 			async run( args, now ) {
 				const body = searchAnalyticsBody( args, now );
-				return sc.searchAnalytics( await sc.allowed( args.siteUrl ), body );
+				return sc.searchAnalytics( await sc.allowed( args.siteUrl ), body, selector( args.fields ) );
 			},
 		},
 		{
@@ -312,13 +316,15 @@ export function tools( sc: SearchConsole, { allowWrites }: { allowWrites: boolea
 					siteUrl,
 					inspectionUrl: { type: 'string', description: 'The full URL to inspect. It must belong to the property.' },
 					languageCode: { type: 'string', description: 'Language of the messages in the answer, as BCP-47 (default en-US).' },
+					fields: fieldsProperty,
 				},
 			},
 			async run( args ) {
-				known( args, [ 'siteUrl', 'inspectionUrl', 'languageCode' ], 'inspect_url' );
+				known( args, [ 'siteUrl', 'inspectionUrl', 'languageCode', 'fields' ], 'inspect_url' );
 				const url = httpUrl( args.inspectionUrl, 'inspectionUrl' );
 				const language = args.languageCode === undefined ? undefined : text( args.languageCode, 'languageCode' );
-				return sc.inspectUrl( await sc.allowed( args.siteUrl ), url, language );
+				const fields = selector( args.fields );
+				return sc.inspectUrl( await sc.allowed( args.siteUrl ), url, language, fields );
 			},
 		},
 		{
@@ -328,12 +334,13 @@ export function tools( sc: SearchConsole, { allowWrites }: { allowWrites: boolea
 				type: 'object',
 				additionalProperties: false,
 				required: [ 'siteUrl' ],
-				properties: { siteUrl, sitemapIndex: { type: 'string', description: 'The URL of a sitemap index, to list only the sitemaps inside it.' } },
+				properties: { siteUrl, sitemapIndex: { type: 'string', description: 'The URL of a sitemap index, to list only the sitemaps inside it.' }, fields: fieldsProperty },
 			},
 			async run( args ) {
-				known( args, [ 'siteUrl', 'sitemapIndex' ], 'sitemaps_list' );
+				known( args, [ 'siteUrl', 'sitemapIndex', 'fields' ], 'sitemaps_list' );
 				const index = args.sitemapIndex === undefined ? undefined : text( args.sitemapIndex, 'sitemapIndex' );
-				return sc.sitemapsList( await sc.allowed( args.siteUrl ), index );
+				const fields = selector( args.fields );
+				return sc.sitemapsList( await sc.allowed( args.siteUrl ), index, fields );
 			},
 		},
 		{
@@ -343,12 +350,13 @@ export function tools( sc: SearchConsole, { allowWrites }: { allowWrites: boolea
 				type: 'object',
 				additionalProperties: false,
 				required: [ 'siteUrl', 'feedpath' ],
-				properties: { siteUrl, feedpath: { type: 'string', description: 'The full URL of the sitemap, for example https://example.com/sitemap.xml.' } },
+				properties: { siteUrl, feedpath: { type: 'string', description: 'The full URL of the sitemap, for example https://example.com/sitemap.xml.' }, fields: fieldsProperty },
 			},
 			async run( args ) {
-				known( args, [ 'siteUrl', 'feedpath' ], 'sitemaps_get' );
+				known( args, [ 'siteUrl', 'feedpath', 'fields' ], 'sitemaps_get' );
 				const feedpath = text( args.feedpath, 'feedpath' );
-				return sc.sitemapsGet( await sc.allowed( args.siteUrl ), feedpath );
+				const fields = selector( args.fields );
+				return sc.sitemapsGet( await sc.allowed( args.siteUrl ), feedpath, fields );
 			},
 		},
 		{
@@ -399,10 +407,11 @@ export function tools( sc: SearchConsole, { allowWrites }: { allowWrites: boolea
 		{
 			name: 'site_info',
 			description: `One property and the permission level the service account has on it (sites.get): siteRestrictedUser can only read; siteFullUser and siteOwner can also submit sitemaps. ${ SITE }`,
-			inputSchema: { type: 'object', additionalProperties: false, required: [ 'siteUrl' ], properties: { siteUrl } },
+			inputSchema: { type: 'object', additionalProperties: false, required: [ 'siteUrl' ], properties: { siteUrl, fields: fieldsProperty } },
 			async run( args ) {
-				known( args, [ 'siteUrl' ], 'site_info' );
-				return sc.site( await sc.allowed( args.siteUrl ) );
+				known( args, [ 'siteUrl', 'fields' ], 'site_info' );
+				const fields = selector( args.fields );
+				return sc.site( await sc.allowed( args.siteUrl ), fields );
 			},
 		},
 	];

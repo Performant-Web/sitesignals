@@ -17,7 +17,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 const ROOT = fileURLToPath( new URL( '..', import.meta.url ) );
 const BIN = join( ROOT, 'bin/stdio.mjs' );
 const FAKE = join( ROOT, 'test/fixtures/fake-google.mjs' );
-const TOOLS = [ 'sites', 'search_analytics', 'compare_periods', 'page_history', 'top_movers', 'inspect_url', 'sitemaps_list', 'sitemaps_get', 'sitemaps_submit', 'site_info' ];
+const TOOLS = [ 'sites', 'search_analytics', 'compare_periods', 'page_history', 'top_movers', 'inspect_url', 'sitemaps_list', 'sitemaps_get', 'sitemaps_submit', 'site_info', 'access' ];
 
 let dir;
 let keyJson;
