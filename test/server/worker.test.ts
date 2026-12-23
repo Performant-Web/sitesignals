@@ -467,7 +467,7 @@ describe( 'the front page', () => {
 
 describe( 'before the GitHub OAuth App is set', () => {
 	const bare = (): Env => ( { ...testEnv, GITHUB_CLIENT_ID: undefined, GITHUB_CLIENT_SECRET: undefined } );
-	const toGitHub = (): number => net.calls.filter( ( c ) => c.url.includes( 'github.com' ) ).length;
+	const toGitHub = (): number => net.calls.filter( ( c ) => [ 'github.com', 'api.github.com' ].includes( new URL( c.url ).hostname ) ).length;
 
 	it( 'does not start a sign-in: the consent page says what is missing and where the steps are', async () => {
 		const page = await send( await authorizeRequest( bare() ), bare() );

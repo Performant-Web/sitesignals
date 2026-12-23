@@ -195,8 +195,9 @@ async function project( o, dry ) {
 			throw new Stop( `there are ${ ids.length } projects named ${ ACCOUNT } (${ ids.join( ', ' ) }). Say which with --project.` );
 		}
 	}
-	const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
-	return `${ ACCOUNT }-${ [ ...randomBytes( 6 ) ].map( ( b ) => alphabet[ b % alphabet.length ] ).join( '' ) }`;
+	// 32 characters, so each byte's last five bits pick one evenly.
+	const alphabet = 'abcdefghijklmnopqrstuvwxyz234567';
+	return `${ ACCOUNT }-${ [ ...randomBytes( 6 ) ].map( ( b ) => alphabet[ b & 31 ] ).join( '' ) }`;
 }
 
 async function keyFile( o, email, id ) {
