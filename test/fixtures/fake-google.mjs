@@ -42,6 +42,9 @@ globalThis.fetch = async ( input, init = {} ) => {
 			? json( { record: { key: JSON.parse( init.body ), metrics: { largest_contentful_paint: { percentiles: { p75: 1890 } } } } } )
 			: json( { error: { code: 403, message: 'Permission denied on the service.', status: 'PERMISSION_DENIED' } }, 403 );
 	}
+	if ( method === 'GET' && url.startsWith( 'https://pagespeedonline.googleapis.com/pagespeedonline/v5/runPagespeed?' ) ) {
+		return json( { id: new URL( url ).searchParams.get( 'url' ), lighthouseResult: { categories: { performance: { id: 'performance', score: 0.93 } } } } );
+	}
 	if ( url.endsWith( '/searchAnalytics/query' ) ) {
 		const body = JSON.parse( init.body );
 		return json( { rows: [ { keys: [ 'wp cron' ], clicks: 1, impressions: 9, ctr: 0.11, position: 4 } ], asked: body } );

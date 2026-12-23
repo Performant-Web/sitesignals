@@ -226,6 +226,15 @@ describe( 'bin/setup.mjs', () => {
 		expect( readFileSync( join( dirname( keyOut ), 'sitesignals-api-key.txt' ), 'utf8' ) ).toBe( 'API-KEY-MARKER-sitesignals\n' );
 	} );
 
+	it( 'with pagespeed, turns on its API and makes the same API key', () => {
+		const result = run( [ '--project', ID, '--key-out', keyOut, '--modules', 'crux,pagespeed' ] );
+		expect( result.status, said( result ) ).toBe( 0 );
+		expect( calls().find( ( c ) => c[ 1 ] === 'enable' ) ).toEqual( [ 'services', 'enable', 'chromeuxreport.googleapis.com', 'apikeys.googleapis.com', 'pagespeedonline.googleapis.com', `--project=${ ID }` ] );
+		expect( calls().filter( ( c ) => c[ 1 ] === 'api-keys' && c[ 2 ] === 'create' ) ).toHaveLength( 1 );
+		expect( readFileSync( join( dirname( keyOut ), 'sitesignals-api-key.txt' ), 'utf8' ) ).toBe( 'API-KEY-MARKER-sitesignals\n' );
+		expect( said( result ) ).not.toContain( 'API-KEY-MARKER' );
+	} );
+
 	it( 'shows the API key command in a dry run with crux', () => {
 		const result = run( [ '--project', ID, '--key-out', keyOut, '--modules', 'crux', '--dry-run' ] );
 		expect( result.status, said( result ) ).toBe( 0 );

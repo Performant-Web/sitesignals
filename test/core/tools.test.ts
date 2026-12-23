@@ -225,7 +225,7 @@ Object.assign( GATED, Object.fromEntries( [
 	ga4_batch_run_reports: property( { requests: [ { metrics: [ { name: 'sessions' } ] } ] } ),
 	ga4_batch_run_pivot_reports: property( { requests: [ { metrics: [ { name: 'sessions' } ] } ] } ),
 } );
-const UNGATED: Record<string, 'lists' | 'public'> = { sites: 'lists', access: 'lists', ga4_properties: 'lists', crux_query: 'public', crux_history: 'public' };
+const UNGATED: Record<string, 'lists' | 'public'> = { sites: 'lists', access: 'lists', ga4_properties: 'lists', crux_query: 'public', crux_history: 'public', pagespeed_run: 'public' };
 // What may be fetched while refusing: the sign-in, and each module's own list.
 const LISTS = [ '/token', '/webmasters/v3/sites', '/v1beta/accountSummaries?pageSize=200' ];
 
@@ -354,7 +354,7 @@ describe( 'access', () => {
 	// ga4 is in this version and off unless MODULES names it.
 	const off = ( name: string ): Record<string, unknown> => ( { module: name, on: false, turnOn: `Add ${ name } to MODULES and deploy (hosted: MODULES in wrangler.jsonc; local: the MODULES environment variable).` } );
 	// The modules of this version that these tests leave off, in the order they are listed.
-	const OFF = [ off( 'ga4' ), off( 'crux' ) ];
+	const OFF = [ off( 'ga4' ), off( 'crux' ), off( 'pagespeed' ) ];
 	const HOW = `Make ${ SERVICE_ACCOUNT } a user of the property in Search Console (Settings, Users and permissions, Restricted). If Search Console answers "email not found", run npx -y github:Performant-Web/sitesignals setup --domain example.com (with your domain) where gcloud is signed in, such as Google Cloud Shell: the service account verifies the site itself and becomes an owner of the property.`;
 
 	it( 'says what each module can read, asked of Google afresh', async () => {
@@ -702,7 +702,7 @@ describe( 'modules', () => {
 	it( 'does not take core, or a property of every object, as a module name', async () => {
 		const key = await serviceAccountKey();
 		for ( const name of [ 'core', 'constructor', 'toString', '__proto__' ] ) {
-			expect( () => loadModules( { serviceAccountKey: key, modules: name } ), name ).toThrow( `MODULES: "${ name }" is not a module of this version. It has: search-console, ga4, crux.` );
+			expect( () => loadModules( { serviceAccountKey: key, modules: name } ), name ).toThrow( `MODULES: "${ name }" is not a module of this version. It has: search-console, ga4, crux, pagespeed.` );
 		}
 	} );
 
@@ -713,7 +713,7 @@ describe( 'modules', () => {
 
 	it( 'says which module this version does not have', async () => {
 		const key = await serviceAccountKey();
-		expect( () => loadModules( { serviceAccountKey: key, modules: 'search-console,merchant' } ) ).toThrow( 'MODULES: "merchant" is not a module of this version. It has: search-console, ga4, crux.' );
+		expect( () => loadModules( { serviceAccountKey: key, modules: 'search-console,merchant' } ) ).toThrow( 'MODULES: "merchant" is not a module of this version. It has: search-console, ga4, crux, pagespeed.' );
 	} );
 
 	it( 'says when there is no key, or a bad one', () => {
