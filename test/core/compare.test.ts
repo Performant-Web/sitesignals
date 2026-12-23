@@ -49,6 +49,16 @@ describe( 'compareRows', () => {
 		expect( keys( compareRows( [ ...current ].reverse(), [] ) ) ).toEqual( [ 'c', 'a', 'b' ] );
 	} );
 
+	it( 'gives null, not NaN, for a position missing from either side', () => {
+		const noPosition = ( key: string, clicks: number ) => ( { keys: [ key ], clicks, impressions: 10, ctr: clicks / 10 } );
+		const rows = compareRows( [ noPosition( 'a', 4 ), row( 'b', 2, 10, 3 ) ], [ noPosition( 'a', 2 ), noPosition( 'b', 1 ) ] );
+		expect( rows ).toEqual( [
+			{ keys: [ 'a' ], current: { clicks: 4, impressions: 10, ctr: 0.4, position: null }, previous: { clicks: 2, impressions: 10, ctr: 0.2, position: null }, change: { clicks: 2, impressions: 0, ctr: 0.2, position: null } },
+			{ keys: [ 'b' ], current: { clicks: 2, impressions: 10, ctr: 0.2, position: 3 }, previous: { clicks: 1, impressions: 10, ctr: 0.1, position: null }, change: { clicks: 1, impressions: 0, ctr: 0.1, position: null } },
+		] );
+		expect( JSON.stringify( rows ) ).not.toMatch( /NaN/ );
+	} );
+
 	it( 'is empty for two empty periods', () => {
 		expect( compareRows( [], [] ) ).toEqual( [] );
 	} );

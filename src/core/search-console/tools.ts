@@ -10,16 +10,24 @@ import { InvalidInput, date, enumOf, fieldsProperty, httpUrl, integer, known, on
 import type { SearchConsole } from './client.js';
 import { compareRows, movers, previousPeriod, type Period } from './compare.js';
 
-const DIMENSIONS = [ 'date', 'query', 'page', 'country', 'device', 'searchAppearance', 'hour' ];
-const TYPES = [ 'web', 'image', 'video', 'news', 'discover', 'googleNews' ];
+// Google's values as its reference spells them today. They are for the
+// descriptions only: a value is checked to be a non-empty string and sent as
+// given, so one Google adds later works without a release, and Google's own
+// 400 says when one is wrong.
+const DIMENSIONS = [ 'date', 'hour', 'query', 'page', 'country', 'device', 'searchAppearance', 'brandedClassification' ];
+const TYPES = [ 'web', 'image', 'video', 'news', 'discover', 'googleNews', 'webMultimodal' ];
+const SCOPES = [ 'overall', 'generativeAi' ];
 const AGGREGATIONS = [ 'auto', 'byPage', 'byProperty', 'byNewsShowcasePanel' ];
 const DATA_STATES = [ 'final', 'all', 'hourly_all' ];
-const OPERATORS = [ 'contains', 'equals', 'notContains', 'notEquals', 'includingRegex', 'excludingRegex' ];
-const FILTER_DIMENSIONS = [ 'query', 'page', 'country', 'device', 'searchAppearance' ];
-// What two periods can be joined on: a date never matches across periods.
-const COMPARE_DIMENSIONS = [ 'query', 'page', 'country', 'device', 'searchAppearance' ];
+const OPERATORS = [ 'equals', 'notEquals', 'contains', 'notContains', 'includingRegex', 'excludingRegex' ];
+const FILTER_DIMENSIONS = [ 'query', 'page', 'country', 'device', 'searchAppearance', 'brandedClassification' ];
+const LIST_DIMENSIONS = [ 'country', 'device' ];
+// A row keyed by a day or an hour never matches a row of another period.
+const PER_PERIOD = [ 'date', 'hour' ];
 
-const LIMITS = 'Limits: Search Console keeps about 16 months; the newest two days are usually incomplete; queries asked by very few people are withheld, so rows by query add up to less than the totals.';
+const values = ( list: string[] ): string => `Known values: ${ list.join( ', ' ) }; a newer one from Google's reference is passed through.`;
+
+const LIMITS = 'Limits: Search Console keeps about 16 months; the newest two days are usually incomplete; queries asked by very few people are withheld, so rows by query add up to less than the totals. Hourly data (the hour dimension, with dataState hourly_all) covers about the last ten days. The generativeAi scope (AI Overviews and AI Mode) starts 2026-05-18 and has no position and no query dimension. brandedClassification starts 2026-02-21, only for eligible top-level properties, and cannot be combined with a query filter. Position is also absent for discover and googleNews; where Google sends none, position is null.';
 const SITE = 'siteUrl is one of the properties the sites tool lists, written exactly as listed.';
 const TOP_ROWS = 'Each period is its own top rows by clicks, so something missing from one period (null) either had no impressions or fell below rowLimit there.';
 
@@ -27,79 +35,128 @@ const siteUrl = { type: 'string', description: 'The property, exactly as the sit
 
 const filterGroups = {
 	type: 'array',
-	description: 'Filters. Every filter in a group must match.',
+	description: 'Filters. Every filter and filter list in a group must match. A group has filters, filterLists or both.',
 	items: {
 		type: 'object',
 		additionalProperties: false,
-		required: [ 'filters' ],
 		properties: {
-			groupType: enumOf( [ 'and' ] ),
+			groupType: { type: 'string', description: 'Default and, the only one Google has today.' },
 			filters: {
 				type: 'array',
+				description: 'Single-value filters.',
 				items: {
 					type: 'object',
 					additionalProperties: false,
 					required: [ 'dimension', 'expression' ],
 					properties: {
-						dimension: enumOf( FILTER_DIMENSIONS ),
-						operator: { ...enumOf( OPERATORS ), description: 'Default equals. The regex operators use RE2 syntax.' },
-						expression: { type: 'string', description: 'A page is its full URL; a country is its three-letter code (usa); a device is DESKTOP, MOBILE or TABLET.' },
+						dimension: { type: 'string', description: values( FILTER_DIMENSIONS ) },
+						operator: { type: 'string', description: `Default equals. The regex operators use RE2 syntax; brandedClassification takes equals only. ${ values( OPERATORS ) }` },
+						expression: { type: 'string', description: 'A page is its full URL; a country is its three-letter code (usa); a device is DESKTOP, MOBILE or TABLET; brandedClassification is BRANDED or NON_BRANDED.' },
+					},
+				},
+			},
+			filterLists: {
+				type: 'array',
+				description: 'Multi-value filters: a row matches if its value equals any of the expressions. One dimension cannot be in both filters and filterLists of a request.',
+				items: {
+					type: 'object',
+					additionalProperties: false,
+					required: [ 'dimension', 'expressions' ],
+					properties: {
+						dimension: { type: 'string', description: values( LIST_DIMENSIONS ) },
+						expressions: { type: 'array', items: { type: 'string' }, description: 'The values, at most 1000: country codes (usa, can) or devices (DESKTOP, MOBILE, TABLET).' },
 					},
 				},
 			},
 		},
 	},
 };
-const typeField = { ...enumOf( TYPES ), description: 'Which search results. Default web.' };
-const dataStateField = { ...enumOf( DATA_STATES ), description: 'final (default) leaves out days still being counted; all includes them.' };
+const dimensionsField = ( description: string ): Record<string, unknown> => ( { type: 'array', items: { type: 'string' }, description: `${ description } ${ values( DIMENSIONS ) }` } );
+const typeField = { type: 'string', description: `Which search results. Default web. ${ values( TYPES ) }` };
+const searchTypeField = { type: 'string', description: 'The older name of type. type is filled with web only when both are left out.' };
+const scopeField = { type: 'string', description: `Within type: overall (Google's default) or generativeAi, the clicks and impressions from AI Overviews and AI Mode as one figure, for web, webMultimodal and discover, with no position. ${ values( SCOPES ) }` };
+const aggregationField = { type: 'string', description: `auto (default), byPage or byProperty. byProperty cannot be combined with the page dimension or a page filter. ${ values( AGGREGATIONS ) }` };
+const dataStateField = { type: 'string', description: `final (default) leaves out days still being counted; all includes them; hourly_all is needed for the hour dimension. ${ values( DATA_STATES ) }` };
+
+const object = ( value: unknown ): value is Record<string, unknown> => !! value && typeof value === 'object' && ! Array.isArray( value );
+
+function only( value: Record<string, unknown>, fields: string[], at: string ): void {
+	const extra = Object.keys( value ).find( ( k ) => ! fields.includes( k ) );
+	if ( extra !== undefined ) {
+		throw new InvalidInput( `${ at }.${ extra }: not a field. Fields: ${ fields.join( ', ' ) }.` );
+	}
+}
+
+function list( value: unknown, at: string, shape: string ): unknown[] {
+	if ( ! Array.isArray( value ) || value.length === 0 ) {
+		throw new InvalidInput( `${ at }: must be a non-empty array of ${ shape }.` );
+	}
+	return value;
+}
 
 function filters( value: unknown ): unknown[] {
 	if ( ! Array.isArray( value ) ) {
-		throw new InvalidInput( 'dimensionFilterGroups: must be an array of { groupType, filters }.' );
+		throw new InvalidInput( 'dimensionFilterGroups: must be an array of { groupType, filters, filterLists }.' );
 	}
 	return value.map( ( group: unknown, g ) => {
 		const at = `dimensionFilterGroups[${ g }]`;
-		if ( ! group || typeof group !== 'object' || Array.isArray( group ) ) {
-			throw new InvalidInput( `${ at }: must be an object { groupType, filters }.` );
+		if ( ! object( group ) ) {
+			throw new InvalidInput( `${ at }: must be an object { groupType, filters, filterLists }.` );
 		}
-		const { groupType, filters: list, ...rest } = group as Record<string, unknown>;
-		if ( Object.keys( rest ).length ) {
-			throw new InvalidInput( `${ at }.${ Object.keys( rest )[ 0 ] }: not a field. Fields: groupType, filters.` );
+		only( group, [ 'groupType', 'filters', 'filterLists' ], at );
+		if ( group.filters === undefined && group.filterLists === undefined ) {
+			throw new InvalidInput( `${ at }: needs filters, filterLists or both.` );
 		}
-		if ( ! Array.isArray( list ) || list.length === 0 ) {
-			throw new InvalidInput( `${ at }.filters: must be a non-empty array of { dimension, operator, expression }.` );
-		}
-		return {
-			// Google only has "and".
-			groupType: groupType === undefined ? 'and' : oneOf( groupType, [ 'and' ], `${ at }.groupType` ),
-			filters: list.map( ( filter: unknown, f ) => {
+		const out: Record<string, unknown> = { groupType: group.groupType === undefined ? 'and' : text( group.groupType, `${ at }.groupType` ) };
+		if ( group.filters !== undefined ) {
+			out.filters = list( group.filters, `${ at }.filters`, '{ dimension, operator, expression }' ).map( ( filter: unknown, f ) => {
 				const where = `${ at }.filters[${ f }]`;
-				if ( ! filter || typeof filter !== 'object' || Array.isArray( filter ) ) {
+				if ( ! object( filter ) ) {
 					throw new InvalidInput( `${ where }: must be an object { dimension, operator, expression }.` );
 				}
-				const { dimension, operator, expression, ...more } = filter as Record<string, unknown>;
-				if ( Object.keys( more ).length ) {
-					throw new InvalidInput( `${ where }.${ Object.keys( more )[ 0 ] }: not a field. Fields: dimension, operator, expression.` );
-				}
+				only( filter, [ 'dimension', 'operator', 'expression' ], where );
 				return {
-					dimension: oneOf( dimension, FILTER_DIMENSIONS, `${ where }.dimension` ),
-					operator: operator === undefined ? 'equals' : oneOf( operator, OPERATORS, `${ where }.operator` ),
-					expression: text( expression, `${ where }.expression` ),
+					dimension: text( filter.dimension, `${ where }.dimension` ),
+					operator: filter.operator === undefined ? 'equals' : text( filter.operator, `${ where }.operator` ),
+					expression: text( filter.expression, `${ where }.expression` ),
 				};
-			} ),
-		};
+			} );
+		}
+		if ( group.filterLists !== undefined ) {
+			out.filterLists = list( group.filterLists, `${ at }.filterLists`, '{ dimension, expressions }' ).map( ( filterList: unknown, f ) => {
+				const where = `${ at }.filterLists[${ f }]`;
+				if ( ! object( filterList ) ) {
+					throw new InvalidInput( `${ where }: must be an object { dimension, expressions }.` );
+				}
+				only( filterList, [ 'dimension', 'expressions' ], where );
+				return {
+					dimension: text( filterList.dimension, `${ where }.dimension` ),
+					expressions: list( filterList.expressions, `${ where }.expressions`, 'non-empty strings' ).map( ( e, i ) => text( e, `${ where }.expressions[${ i }]` ) ),
+				};
+			} );
+		}
+		return out;
 	} );
 }
 
-function dimensions( value: unknown, allowed: string[] ): string[] {
+// The dimensions asked for. `joined`: the rows of two periods are joined on
+// them, so a day or an hour is refused.
+function dimensions( value: unknown, joined = false ): string[] {
 	if ( ! Array.isArray( value ) ) {
 		throw new InvalidInput( 'dimensions: must be an array, for example ["page","query"].' );
 	}
-	const dims = value.map( ( d, i ) => oneOf( d, allowed, `dimensions[${ i }]` ) );
+	const dims = value.map( ( d, i ) => perPeriod( text( d, `dimensions[${ i }]` ), `dimensions[${ i }]`, joined ) );
 	if ( new Set( dims ).size !== dims.length ) {
 		throw new InvalidInput( 'dimensions: each dimension can be listed once.' );
 	}
 	return dims;
+}
+
+function perPeriod( dimension: string, field: string, joined: boolean ): string {
+	if ( joined && PER_PERIOD.includes( dimension ) ) {
+		throw new InvalidInput( `${ field }: ${ dimension } cannot be joined across two periods. For it, call search_analytics once per period.` );
+	}
+	return dimension;
 }
 
 // The dates of a request: endDate defaults to two days ago, startDate to
@@ -114,14 +171,17 @@ function period( args: Record<string, unknown>, now: number, days: number ): Per
 }
 
 // The fields every query shares, checked, with the ones left out filled in.
+// A value is sent as given, never changed or checked against a list.
 function shared( args: Record<string, unknown>, rowLimit: number ): Record<string, unknown> {
 	const body: Record<string, unknown> = {};
-	body.type = args.type === undefined ? 'web' : oneOf( args.type, TYPES, 'type' );
-	if ( args.aggregationType !== undefined ) {
-		body.aggregationType = oneOf( args.aggregationType, AGGREGATIONS, 'aggregationType' );
+	for ( const field of [ 'type', 'searchType', 'scope', 'aggregationType', 'dataState' ] ) {
+		if ( args[ field ] !== undefined ) {
+			body[ field ] = text( args[ field ], field );
+		}
 	}
-	if ( args.dataState !== undefined ) {
-		body.dataState = oneOf( args.dataState, DATA_STATES, 'dataState' );
+	// searchType is the older name of type: fill neither when it is given.
+	if ( body.type === undefined && body.searchType === undefined ) {
+		body.type = 'web';
 	}
 	body.rowLimit = args.rowLimit === undefined ? rowLimit : integer( args.rowLimit, 'rowLimit', 1, 25000 );
 	if ( args.dimensionFilterGroups !== undefined ) {
@@ -130,8 +190,7 @@ function shared( args: Record<string, unknown>, rowLimit: number ): Record<strin
 	return body;
 }
 
-const QUERY_FIELDS = [ 'siteUrl', 'startDate', 'endDate', 'dimensions', 'type', 'dimensionFilterGroups', 'aggregationType', 'rowLimit', 'startRow', 'dataState', 'fields' ];
-
+const QUERY_FIELDS = [ 'siteUrl', 'startDate', 'endDate', 'dimensions', 'type', 'searchType', 'scope', 'dimensionFilterGroups', 'aggregationType', 'rowLimit', 'startRow', 'dataState', 'fields' ];
 // Checks a searchanalytics.query request body and fills the fields left out.
 // Errors name the field as Google names it. `fields` is checked here and
 // travels in the URL, not in the body.
@@ -140,7 +199,7 @@ export function searchAnalyticsBody( args: Record<string, unknown>, now: number 
 	selector( args.fields );
 	const body: Record<string, unknown> = { ...period( args, now, 28 ) };
 	if ( args.dimensions !== undefined ) {
-		body.dimensions = dimensions( args.dimensions, DIMENSIONS );
+		body.dimensions = dimensions( args.dimensions );
 	}
 	Object.assign( body, shared( args, 1000 ) );
 	if ( args.startRow !== undefined ) {
@@ -164,7 +223,7 @@ export function tools( sc: SearchConsole, { allowWrites }: { allowWrites: boolea
 		},
 		{
 			name: 'search_analytics',
-			description: `Search Console performance numbers (searchanalytics.query): clicks, impressions, CTR and average position, grouped by any of date, query, page, country, device, searchAppearance. The fields are the API's own request body. Left out: endDate is two days ago, startDate is 27 days before endDate, type is web, rowLimit is 1000. Page through results with startRow (rowLimit at most 25000); an answer with fewer rows than rowLimit is the last page. ${ LIMITS } ${ SITE }`,
+			description: `Search Console performance numbers (searchanalytics.query): clicks, impressions, CTR and average position, grouped by any of Google's dimensions (date, hour, query, page, country, device, searchAppearance, brandedClassification), for any search type and scope. The fields are the API's own request body; a value is sent exactly as given. Left out: endDate is two days ago, startDate is 27 days before endDate, type is web (unless searchType is given), rowLimit is 1000. Page through results with startRow (rowLimit at most 25000); an answer with fewer rows than rowLimit is the last page. ${ LIMITS } ${ SITE }`,
 			inputSchema: {
 				type: 'object',
 				additionalProperties: false,
@@ -173,10 +232,12 @@ export function tools( sc: SearchConsole, { allowWrites }: { allowWrites: boolea
 					siteUrl,
 					startDate: { type: 'string', description: 'First day, YYYY-MM-DD (Pacific time, as Search Console counts days).' },
 					endDate: { type: 'string', description: 'Last day, YYYY-MM-DD, included.' },
-					dimensions: { type: 'array', items: enumOf( DIMENSIONS ), description: 'Group by these, in this order. Leave out for one row of totals.' },
+					dimensions: dimensionsField( 'Group by these, in this order. Leave out for one row of totals.' ),
 					type: typeField,
+					searchType: searchTypeField,
+					scope: scopeField,
 					dimensionFilterGroups: filterGroups,
-					aggregationType: { ...enumOf( AGGREGATIONS ), description: 'auto (default), byPage or byProperty. byProperty cannot be combined with the page dimension or a page filter.' },
+					aggregationType: aggregationField,
 					rowLimit: { type: 'integer', minimum: 1, maximum: 25000, description: 'Rows to return. Default 1000.' },
 					startRow: { type: 'integer', minimum: 0, description: 'Zero-based row to start from, for paging.' },
 					dataState: dataStateField,
@@ -190,27 +251,29 @@ export function tools( sc: SearchConsole, { allowWrites }: { allowWrites: boolea
 		},
 		{
 			name: 'compare_periods',
-			description: `Two periods side by side: search_analytics run once per period and joined on the dimensions, with the change in clicks, impressions, CTR and position for each row. Left out: dimensions is ["query"], the period is the 28 days ending two days ago, and it is compared with the same number of days just before it. ${ TOP_ROWS } ${ LIMITS } ${ SITE }`,
+			description: `Two periods side by side: search_analytics run once per period and joined on the dimensions, with the change in clicks, impressions, CTR and position for each row. Any dimension but date and hour, which cannot be joined across periods. Left out: dimensions is ["query"], the period is the 28 days ending two days ago, and it is compared with the same number of days just before it. ${ TOP_ROWS } ${ LIMITS } ${ SITE }`,
 			inputSchema: {
 				type: 'object',
 				additionalProperties: false,
 				required: [ 'siteUrl' ],
 				properties: {
 					siteUrl,
-					dimensions: { type: 'array', items: enumOf( COMPARE_DIMENSIONS ), description: 'What each row is. Default ["query"].' },
+					dimensions: dimensionsField( 'What each row is: any dimension but date and hour. Default ["query"].' ),
 					startDate: { type: 'string', description: 'First day of the period, YYYY-MM-DD.' },
 					endDate: { type: 'string', description: 'Last day of the period, YYYY-MM-DD, included.' },
 					compareStartDate: { type: 'string', description: 'First day of the period to compare with. Give both compare dates or neither.' },
 					compareEndDate: { type: 'string', description: 'Last day of the period to compare with, included.' },
 					type: typeField,
+					searchType: searchTypeField,
+					scope: scopeField,
 					dimensionFilterGroups: filterGroups,
-					aggregationType: enumOf( AGGREGATIONS ),
+					aggregationType: aggregationField,
 					rowLimit: { type: 'integer', minimum: 1, maximum: 25000, description: 'Rows to read from each period. Default 250.' },
 					dataState: dataStateField,
 				},
 			},
 			async run( args, now ) {
-				known( args, [ 'siteUrl', 'dimensions', 'startDate', 'endDate', 'compareStartDate', 'compareEndDate', 'type', 'dimensionFilterGroups', 'aggregationType', 'rowLimit', 'dataState' ], 'compare_periods' );
+				known( args, [ 'siteUrl', 'dimensions', 'startDate', 'endDate', 'compareStartDate', 'compareEndDate', 'type', 'searchType', 'scope', 'dimensionFilterGroups', 'aggregationType', 'rowLimit', 'dataState' ], 'compare_periods' );
 				const current = period( args, now, 28 );
 				if ( ( args.compareStartDate === undefined ) !== ( args.compareEndDate === undefined ) ) {
 					throw new InvalidInput( 'compareStartDate, compareEndDate: give both or neither.' );
@@ -221,7 +284,7 @@ export function tools( sc: SearchConsole, { allowWrites }: { allowWrites: boolea
 				if ( previous.startDate > previous.endDate ) {
 					throw new InvalidInput( `compareStartDate: ${ previous.startDate } is after compareEndDate ${ previous.endDate }.` );
 				}
-				const dims = args.dimensions === undefined ? [ 'query' ] : dimensions( args.dimensions, COMPARE_DIMENSIONS );
+				const dims = args.dimensions === undefined ? [ 'query' ] : dimensions( args.dimensions, true );
 				if ( dims.length === 0 ) {
 					throw new InvalidInput( 'dimensions: at least one. For totals, call search_analytics once per period.' );
 				}
@@ -245,11 +308,13 @@ export function tools( sc: SearchConsole, { allowWrites }: { allowWrites: boolea
 					endDate: { type: 'string', description: 'Last day, YYYY-MM-DD, included.' },
 					queries: { type: 'integer', minimum: 0, maximum: 1000, description: 'How many of the page\'s top queries to include. Default 10; 0 for none.' },
 					type: typeField,
+					searchType: searchTypeField,
+					scope: scopeField,
 					dataState: dataStateField,
 				},
 			},
 			async run( args, now ) {
-				known( args, [ 'siteUrl', 'page', 'startDate', 'endDate', 'queries', 'type', 'dataState' ], 'page_history' );
+				known( args, [ 'siteUrl', 'page', 'startDate', 'endDate', 'queries', 'type', 'searchType', 'scope', 'dataState' ], 'page_history' );
 				const page = httpUrl( args.page, 'page' );
 				const range = period( args, now, 90 );
 				const top = args.queries === undefined ? 10 : integer( args.queries, 'queries', 0, 1000 );
@@ -265,35 +330,37 @@ export function tools( sc: SearchConsole, { allowWrites }: { allowWrites: boolea
 				return {
 					page,
 					...range,
-					totals: total ? { clicks: total.clicks, impressions: total.impressions, ctr: total.ctr, position: total.position } : { clicks: 0, impressions: 0, ctr: 0, position: 0 },
-					days: ( days.rows ?? [] ).map( ( r ) => ( { date: r.keys?.[ 0 ] ?? '', clicks: r.clicks, impressions: r.impressions, ctr: r.ctr, position: r.position } ) ).sort( ( a, b ) => ( a.date < b.date ? -1 : 1 ) ),
-					queries: ( queries.rows ?? [] ).map( ( r ) => ( { query: r.keys?.[ 0 ] ?? '', clicks: r.clicks, impressions: r.impressions, ctr: r.ctr, position: r.position } ) ),
+					totals: total ? { clicks: total.clicks, impressions: total.impressions, ctr: total.ctr, position: total.position ?? null } : { clicks: 0, impressions: 0, ctr: 0, position: 0 },
+					days: ( days.rows ?? [] ).map( ( r ) => ( { date: r.keys?.[ 0 ] ?? '', clicks: r.clicks, impressions: r.impressions, ctr: r.ctr, position: r.position ?? null } ) ).sort( ( a, b ) => ( a.date < b.date ? -1 : 1 ) ),
+					queries: ( queries.rows ?? [] ).map( ( r ) => ( { query: r.keys?.[ 0 ] ?? '', clicks: r.clicks, impressions: r.impressions, ctr: r.ctr, position: r.position ?? null } ) ),
 				};
 			},
 		},
 		{
 			name: 'top_movers',
-			description: `What gained and what lost the most: the last days against the same number of days before them, for pages or for queries, by clicks or by impressions. Two search_analytics calls. Left out: dimension is page, days is 7, the period ends two days ago, metric is clicks, limit is 10. ${ TOP_ROWS } ${ LIMITS } ${ SITE }`,
+			description: `What gained and what lost the most: the last days against the same number of days before them, for pages, queries or any other dimension but date and hour, by clicks or by impressions. Two search_analytics calls. Left out: dimension is page, days is 7, the period ends two days ago, metric is clicks, limit is 10. ${ TOP_ROWS } ${ LIMITS } ${ SITE }`,
 			inputSchema: {
 				type: 'object',
 				additionalProperties: false,
 				required: [ 'siteUrl' ],
 				properties: {
 					siteUrl,
-					dimension: { ...enumOf( [ 'page', 'query' ] ), description: 'What moved. Default page.' },
+					dimension: { type: 'string', description: `What moved: any dimension but date and hour. Default page. ${ values( DIMENSIONS ) }` },
 					days: { type: 'integer', minimum: 1, maximum: 180, description: 'Length of each period in days. Default 7.' },
 					endDate: { type: 'string', description: 'Last day of the newer period, YYYY-MM-DD. Default two days ago.' },
 					metric: { ...enumOf( [ 'clicks', 'impressions' ] ), description: 'What to rank the change by. Default clicks.' },
 					limit: { type: 'integer', minimum: 1, maximum: 100, description: 'How many gainers and how many losers. Default 10.' },
 					type: typeField,
+					searchType: searchTypeField,
+					scope: scopeField,
 					dimensionFilterGroups: filterGroups,
 					rowLimit: { type: 'integer', minimum: 1, maximum: 25000, description: 'Rows to read from each period. Default 1000.' },
 					dataState: dataStateField,
 				},
 			},
 			async run( args, now ) {
-				known( args, [ 'siteUrl', 'dimension', 'days', 'endDate', 'metric', 'limit', 'type', 'dimensionFilterGroups', 'rowLimit', 'dataState' ], 'top_movers' );
-				const dimension = args.dimension === undefined ? 'page' : oneOf( args.dimension, [ 'page', 'query' ], 'dimension' );
+				known( args, [ 'siteUrl', 'dimension', 'days', 'endDate', 'metric', 'limit', 'type', 'searchType', 'scope', 'dimensionFilterGroups', 'rowLimit', 'dataState' ], 'top_movers' );
+				const dimension = args.dimension === undefined ? 'page' : perPeriod( text( args.dimension, 'dimension' ), 'dimension', true );
 				const days = args.days === undefined ? 7 : integer( args.days, 'days', 1, 180 );
 				const metric = ( args.metric === undefined ? 'clicks' : oneOf( args.metric, [ 'clicks', 'impressions' ], 'metric' ) ) as 'clicks' | 'impressions';
 				const limit = args.limit === undefined ? 10 : integer( args.limit, 'limit', 1, 100 );

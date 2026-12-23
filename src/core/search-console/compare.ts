@@ -12,7 +12,8 @@ export interface Numbers {
 	clicks: number;
 	impressions: number;
 	ctr: number;
-	position: number;
+	// null where Google sent none: the generativeAi scope, discover, googleNews.
+	position: number | null;
 }
 
 export interface Compared {
@@ -22,7 +23,7 @@ export interface Compared {
 	current: Numbers | null;
 	previous: Numbers | null;
 	// current minus previous. Clicks and impressions count a missing side as
-	// 0; ctr and position are null unless both sides are there.
+	// 0; ctr and position are null unless both sides have them.
 	change: { clicks: number; impressions: number; ctr: number | null; position: number | null };
 }
 
@@ -32,7 +33,7 @@ export function previousPeriod( period: Period ): Period {
 	return { startDate: addDays( endDate, -( daysBetween( period.startDate, period.endDate ) - 1 ) ), endDate };
 }
 
-const numbers = ( row: SearchAnalyticsRow ): Numbers => ( { clicks: row.clicks, impressions: row.impressions, ctr: row.ctr, position: row.position } );
+const numbers = ( row: SearchAnalyticsRow ): Numbers => ( { clicks: row.clicks, impressions: row.impressions, ctr: row.ctr, position: row.position ?? null } );
 
 // Floating point leaves 0.30000000000000004; six decimals is more than Google reports.
 const round = ( n: number ): number => Math.round( n * 1e6 ) / 1e6;
@@ -51,7 +52,7 @@ export function compareRows( current: SearchAnalyticsRow[], previous: SearchAnal
 			clicks: ( now?.clicks ?? 0 ) - ( then?.clicks ?? 0 ),
 			impressions: ( now?.impressions ?? 0 ) - ( then?.impressions ?? 0 ),
 			ctr: now && then ? round( now.ctr - then.ctr ) : null,
-			position: now && then ? round( now.position - then.position ) : null,
+			position: typeof now?.position === 'number' && typeof then?.position === 'number' ? round( now.position - then.position ) : null,
 		},
 	} );
 	for ( const row of current ) {
