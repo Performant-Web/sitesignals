@@ -16,6 +16,8 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 const HELP = `sitesignals: Google Search Console for your AI agent, over stdio.
 
 Usage: sitesignals            start the MCP server (your client runs this)
+       sitesignals setup      the Google side in one command: project, APIs, service account,
+                              key file and Search Console access (sitesignals setup --help)
        sitesignals --help
        sitesignals --version
 
@@ -60,6 +62,10 @@ async function serviceAccountKey() {
 }
 
 const flag = process.argv[ 2 ];
+if ( flag === 'setup' ) {
+	const { main } = await import( './setup.mjs' );
+	process.exit( await main( process.argv.slice( 3 ) ) );
+}
 if ( flag === '--help' || flag === '-h' ) {
 	process.stdout.write( `${ HELP }\n` );
 	process.exit( 0 );
