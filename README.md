@@ -8,7 +8,7 @@ sitesignals is an MCP server that lets Claude, Claude Code, Cursor or any other 
 |---|---|---|
 | `search-console` | queries, pages, countries, devices, dates; index status of any URL; sitemaps | **on** |
 | `ga4` | sessions, users, key events, landing pages, any Google Analytics 4 report, realtime, funnels | **available**: add it to `MODULES` |
-| `crux` | real-user Core Web Vitals for a URL or origin | planned |
+| `crux` | real-user Core Web Vitals for any URL or origin, now and week by week | **available**: add it to `MODULES`, with an API key |
 | `pagespeed` | Lighthouse scores and lab data for a URL | planned |
 | `postmaster` | your domain's email reputation and spam rate | after a trial |
 
@@ -193,9 +193,32 @@ Dimension and metric names are the property's own and are sent as given: the age
 
 Google has [its own Analytics MCP server](https://github.com/googleanalytics/google-analytics-mcp), which runs on your computer. This module exists so that one server, signed in once, has Search Console and Analytics side by side.
 
+### crux
+
+Chrome's real-user data (the Chrome UX Report): what people using Chrome actually experienced on a page or a whole site, as Core Web Vitals. It is public data, so it takes any origin or URL, a competitor's included. Off until `MODULES` names it (`search-console,crux`), and it needs the API key below.
+
+- **APIs:** Chrome UX Report API, in the same Cloud project. `sitesignals setup --modules search-console,crux` turns it on and makes the key.
+- **Access:** none to add: the data is public. The key only identifies the project.
+- **Google's reference:** [the CrUX API](https://developer.chrome.com/docs/crux/api) and [the History API](https://developer.chrome.com/docs/crux/history-api).
+
+| Tool | What it does |
+|---|---|
+| `crux_query` | One origin or URL over the last 28 days: each metric's 75th percentile and its good, needs-improvement and poor shares, by device and connection if asked |
+| `crux_history` | The same week by week, for up to 40 weeks |
+
+Both take `origin` or `url` (one of the two), `formFactor`, `metrics` and `fields`; `crux_query` also takes `effectiveConnectionType`, and `crux_history` `collectionPeriodCount`. Values are sent as given, so a metric Chrome adds works at once.
+
+**Limits:** 150 queries a minute per Cloud project. Google has data only for pages and sites with enough Chrome traffic; for others it answers "not found", and the whole origin often has data where one page does not.
+
 ### Optional extras
 
-None yet. `crux` will take an optional Google API key, and its section here will say where it goes.
+**`GOOGLE_API_KEY`**, an API key from the same Cloud project. `crux` needs it; nothing else does.
+
+- **With the setup command:** `sitesignals setup --modules search-console,crux` makes a key named `sitesignals`, restricted to the Chrome UX Report and PageSpeed Insights APIs, and writes it to `sitesignals-api-key.txt` beside the key file (downloaded in Cloud Shell), without showing it.
+- **By hand:** [create an API key](https://cloud.google.com/docs/authentication/api-keys) in the project, and restrict it to the Chrome UX Report API (and the PageSpeed Insights API).
+- **Where it goes:** hosted, as a Secret named `GOOGLE_API_KEY` in your Worker's Settings, Variables and Secrets; locally, `"GOOGLE_API_KEY": "…"` in the `env` beside the key file's path. Then add `crux` to `MODULES`.
+
+The key goes to Google in a request header, never in an address, so it cannot end up in a log line.
 
 ### Maybe later
 

@@ -8,6 +8,9 @@
 # the client secret. The Worker's own front page gives the steps and their
 # names. They are left out of this file so that the deploy form does not ask
 # for something that cannot exist yet.
+#
+# GOOGLE_API_KEY is optional and left out too: an API key, needed only when
+# MODULES has crux (README, Modules).
 
 # The contents of your Google service account's JSON key file, on one line.
 GOOGLE_SERVICE_ACCOUNT_KEY=
