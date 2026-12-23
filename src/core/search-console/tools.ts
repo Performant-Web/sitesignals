@@ -10,24 +10,25 @@ import { InvalidInput, date, enumOf, fieldsProperty, httpUrl, integer, known, on
 import type { SearchConsole } from './client.js';
 import { compareRows, movers, previousPeriod, type Period } from './compare.js';
 
-// Google's values as its reference spells them today. They are for the
-// descriptions only: a value is checked to be a non-empty string and sent as
-// given, so one Google adds later works without a release, and Google's own
-// 400 says when one is wrong.
-const DIMENSIONS = [ 'date', 'hour', 'query', 'page', 'country', 'device', 'searchAppearance', 'brandedClassification' ];
-const TYPES = [ 'web', 'image', 'video', 'news', 'discover', 'googleNews', 'webMultimodal' ];
-const SCOPES = [ 'overall', 'generativeAi' ];
-const AGGREGATIONS = [ 'auto', 'byPage', 'byProperty', 'byNewsShowcasePanel' ];
-const DATA_STATES = [ 'final', 'all', 'hourly_all' ];
-const OPERATORS = [ 'equals', 'notEquals', 'contains', 'notContains', 'includingRegex', 'excludingRegex' ];
-const FILTER_DIMENSIONS = [ 'query', 'page', 'country', 'device', 'searchAppearance', 'brandedClassification' ];
-const LIST_DIMENSIONS = [ 'country', 'device' ];
+// How each of Google's fields works, said where the agent picks a value.
+// Guidance, not a check: a value is only required to be a non-empty string
+// and is sent as given, so one Google adds later works without a release, and
+// a combination Google refuses comes back as Google's own 400.
+const PASSED = 'Sent to Google as given: a value Google added after this was written works too, and Google\'s error names one it does not take.';
+const DIMENSION_GUIDE = [
+	'date: one row a day (YYYY-MM-DD, Pacific time).',
+	'hour: one row an hour; needs dataState hourly_all and covers about the last ten days.',
+	'query: the search words. Not available with scope generativeAi.',
+	'page: the full URL.',
+	'country: three-letter code (usa).',
+	'device: DESKTOP, MOBILE or TABLET.',
+	'searchAppearance: the result feature (rich result, video and so on).',
+	'brandedClassification: BRANDED or NON_BRANDED; from 2026-02-21, only for eligible top-level properties, and not together with a query filter.',
+].join( ' ' );
 // A row keyed by a day or an hour never matches a row of another period.
 const PER_PERIOD = [ 'date', 'hour' ];
 
-const values = ( list: string[] ): string => `Known values: ${ list.join( ', ' ) }; a newer one from Google's reference is passed through.`;
-
-const LIMITS = 'Limits: Search Console keeps about 16 months; the newest two days are usually incomplete; queries asked by very few people are withheld, so rows by query add up to less than the totals. Hourly data (the hour dimension, with dataState hourly_all) covers about the last ten days. The generativeAi scope (AI Overviews and AI Mode) starts 2026-05-18 and has no position and no query dimension. brandedClassification starts 2026-02-21, only for eligible top-level properties, and cannot be combined with a query filter. Position is also absent for discover and googleNews; where Google sends none, position is null.';
+const LIMITS = 'Limits: Search Console keeps about 16 months; the newest two days are usually incomplete; queries asked by very few people are withheld, so rows by query add up to less than the totals. Where Google sends no position (scope generativeAi, type discover or googleNews), position is null.';
 const SITE = 'siteUrl is one of the properties the sites tool lists, written exactly as listed.';
 const TOP_ROWS = 'Each period is its own top rows by clicks, so something missing from one period (null) either had no impressions or fell below rowLimit there.';
 
@@ -49,8 +50,8 @@ const filterGroups = {
 					additionalProperties: false,
 					required: [ 'dimension', 'expression' ],
 					properties: {
-						dimension: { type: 'string', description: values( FILTER_DIMENSIONS ) },
-						operator: { type: 'string', description: `Default equals. The regex operators use RE2 syntax; brandedClassification takes equals only. ${ values( OPERATORS ) }` },
+						dimension: { type: 'string', description: `query, page, country, device, searchAppearance or brandedClassification. A brandedClassification filter cannot be combined with a query filter. ${ PASSED }` },
+						operator: { type: 'string', description: `equals (default), notEquals, contains, notContains, includingRegex or excludingRegex (RE2 syntax). brandedClassification takes equals only. ${ PASSED }` },
 						expression: { type: 'string', description: 'A page is its full URL; a country is its three-letter code (usa); a device is DESKTOP, MOBILE or TABLET; brandedClassification is BRANDED or NON_BRANDED.' },
 					},
 				},
@@ -63,7 +64,7 @@ const filterGroups = {
 					additionalProperties: false,
 					required: [ 'dimension', 'expressions' ],
 					properties: {
-						dimension: { type: 'string', description: values( LIST_DIMENSIONS ) },
+						dimension: { type: 'string', description: `country or device: the only two Google takes in a filter list today. ${ PASSED }` },
 						expressions: { type: 'array', items: { type: 'string' }, description: 'The values, at most 1000: country codes (usa, can) or devices (DESKTOP, MOBILE, TABLET).' },
 					},
 				},
@@ -71,12 +72,12 @@ const filterGroups = {
 		},
 	},
 };
-const dimensionsField = ( description: string ): Record<string, unknown> => ( { type: 'array', items: { type: 'string' }, description: `${ description } ${ values( DIMENSIONS ) }` } );
-const typeField = { type: 'string', description: `Which search results. Default web. ${ values( TYPES ) }` };
-const searchTypeField = { type: 'string', description: 'The older name of type. type is filled with web only when both are left out.' };
-const scopeField = { type: 'string', description: `Within type: overall (Google's default) or generativeAi, the clicks and impressions from AI Overviews and AI Mode as one figure, for web, webMultimodal and discover, with no position. ${ values( SCOPES ) }` };
-const aggregationField = { type: 'string', description: `auto (default), byPage or byProperty. byProperty cannot be combined with the page dimension or a page filter. ${ values( AGGREGATIONS ) }` };
-const dataStateField = { type: 'string', description: `final (default) leaves out days still being counted; all includes them; hourly_all is needed for the hour dimension. ${ values( DATA_STATES ) }` };
+const dimensionsField = ( description: string ): Record<string, unknown> => ( { type: 'array', items: { type: 'string' }, description: `${ description } ${ DIMENSION_GUIDE } ${ PASSED }` } );
+const typeField = { type: 'string', description: `Which results. web (default): the All tab of Google Search. image, video, news: those tabs. discover: Discover. googleNews: news.google.com and the Google News app. webMultimodal: Google Lens, Circle to Search and image uploads. discover and googleNews have no position. ${ PASSED }` };
+const searchTypeField = { type: 'string', description: 'The older name of type, with the same values. Give one or the other; type is filled with web only when both are left out.' };
+const scopeField = { type: 'string', description: `Which part of the results. overall (Google's default): everything, AI features included. generativeAi: only AI Overviews and AI Mode, as clicks, impressions and CTR, from 2026-05-18; only with type web, webMultimodal or discover; no position and no query dimension (no Google API gives per-query or per-citation AI data). ${ PASSED }` };
+const aggregationField = { type: 'string', description: `auto (default), byPage (by canonical URL) or byProperty (the whole property), plus byNewsShowcasePanel for googleNews. byProperty cannot be combined with the page dimension or a page filter. ${ PASSED }` };
+const dataStateField = { type: 'string', description: `final (default): only days that are finished. all: also the days still being counted, marked in the answer's metadata.firstIncompleteDate. hourly_all: needed for the hour dimension. ${ PASSED }` };
 
 const object = ( value: unknown ): value is Record<string, unknown> => !! value && typeof value === 'object' && ! Array.isArray( value );
 
@@ -345,7 +346,7 @@ export function tools( sc: SearchConsole, { allowWrites }: { allowWrites: boolea
 				required: [ 'siteUrl' ],
 				properties: {
 					siteUrl,
-					dimension: { type: 'string', description: `What moved: any dimension but date and hour. Default page. ${ values( DIMENSIONS ) }` },
+					dimension: { type: 'string', description: `What moved: page (default), query or any other dimension but date and hour. ${ PASSED }` },
 					days: { type: 'integer', minimum: 1, maximum: 180, description: 'Length of each period in days. Default 7.' },
 					endDate: { type: 'string', description: 'Last day of the newer period, YYYY-MM-DD. Default two days ago.' },
 					metric: { ...enumOf( [ 'clicks', 'impressions' ] ), description: 'What to rank the change by. Default clicks.' },

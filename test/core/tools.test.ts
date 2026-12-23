@@ -136,6 +136,28 @@ describe( 'the tools', () => {
 		expect( enums ).toEqual( [ 'top_movers.properties.metric' ] );
 	} );
 
+	it( 'describe each of Google\'s values where the agent picks one, and say it is sent as given', async () => {
+		const { modules } = await setup();
+		const schema = ( name: string ) => modules.flatMap( ( m ) => m.tools ).find( ( t ) => t.name === name )!.inputSchema as { properties: Record<string, { description?: string; items?: { properties: Record<string, { description?: string; items?: { properties: Record<string, { description?: string }> } }> } }> };
+		const q = schema( 'search_analytics' ).properties;
+		const group = q.dimensionFilterGroups!.items!.properties;
+		const guided = {
+			dimensions: [ 'hour', 'hourly_all', 'brandedClassification', 'generativeAi' ],
+			type: [ 'webMultimodal', 'Lens', 'googleNews', 'no position' ],
+			scope: [ 'generativeAi', 'AI Overviews', 'web, webMultimodal or discover', 'no position', 'no query dimension' ],
+			aggregationType: [ 'byProperty' ],
+			dataState: [ 'hourly_all', 'firstIncompleteDate' ],
+		};
+		for ( const [ field, words ] of Object.entries( guided ) ) {
+			for ( const word of [ ...words, 'Sent to Google as given' ] ) {
+				expect( q[ field ]!.description, field ).toContain( word );
+			}
+		}
+		expect( group.filters!.items!.properties.operator!.description ).toMatch( /brandedClassification takes equals only.*Sent to Google as given/ );
+		expect( group.filterLists!.items!.properties.dimension!.description ).toMatch( /^country or device.*Sent to Google as given/ );
+		expect( modules[ 0 ]!.instructions ).toMatch( /passed to Google as given/ );
+	} );
+
 	it( 'sites lists what the credential can read, as Google answered', async () => {
 		const { net, logs, call } = await setup();
 		expect( data( await call( 'sites', {} ) ) ).toEqual( { siteEntry: SITES } );
