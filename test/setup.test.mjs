@@ -147,7 +147,8 @@ describe( 'bin/setup.mjs', () => {
 	} );
 
 	it.each( [
-		[ [ '--modules', 'search-console,ga5' ], /--modules: unknown module "ga5"\. Modules: search-console/ ],
+		[ [ '--modules', 'search-console,ga5' ], /--modules: unknown module "ga5"\. Modules: search-console, ga4/ ],
+		[ [ '--modules', 'ga4', '--domain', 'example.com' ], /--domain, --url: they give Search Console access, so --modules must include search-console/ ],
 		[ [ '--project', 'Bad_Id' ], /--project: "Bad_Id" is not a Cloud project id/ ],
 		[ [ '--domain', 'https://example.com/' ], /--domain: .* is not a domain name/ ],
 		[ [ '--url', 'https://example.com' ], /--url: .* ending in \// ],
@@ -190,11 +191,29 @@ describe( 'bin/setup.mjs', () => {
 		expect( google().at( -1 ) ).toBe( 'PUT https://www.googleapis.com/webmasters/v3/sites/https%3A%2F%2Fexample.com%2F' );
 	} );
 
+	it( 'turns on the ga4 APIs with --modules, and names the GA4 page where the email is added', () => {
+		const result = run( [ '--project', ID, '--key-out', keyOut, '--modules', 'search-console,ga4' ] );
+		expect( result.status, said( result ) ).toBe( 0 );
+		expect( calls().find( ( c ) => c[ 1 ] === 'enable' ) ).toEqual( [ 'services', 'enable', ...APIS, 'analyticsdata.googleapis.com', 'analyticsadmin.googleapis.com', `--project=${ ID }` ] );
+		expect( result.stdout ).toContain( `Google Analytics access: in Google Analytics, open Admin, then Property access management, then Add users, and add ${ EMAIL } with the role Viewer` );
+		expect( result.stdout ).toContain( 'https://support.google.com/analytics/answer/9305788' );
+	} );
+
+	it( 'with ga4 alone, turns on only its APIs and says nothing of Search Console', () => {
+		const result = run( [ '--project', ID, '--key-out', keyOut, '--modules', 'ga4' ] );
+		expect( result.status, said( result ) ).toBe( 0 );
+		expect( calls().find( ( c ) => c[ 1 ] === 'enable' ) ).toEqual( [ 'services', 'enable', 'analyticsdata.googleapis.com', 'analyticsadmin.googleapis.com', `--project=${ ID }` ] );
+		expect( result.stdout ).not.toContain( 'Search Console access' );
+		expect( result.stdout ).toContain( 'Google Analytics access' );
+		expect( google() ).toEqual( [] );
+	} );
+
 	it( 'names both ways to Search Console access without --domain or --url', () => {
 		const result = run( [ '--project', ID, '--key-out', keyOut ] );
 		expect( result.stdout ).toContain( 'run this again with --domain example.com' );
 		expect( result.stdout ).toContain( `add ${ EMAIL } by hand in Search Console` );
 		expect( google() ).toEqual( [] );
+		expect( result.stdout ).not.toContain( 'Google Analytics access' );
 	} );
 
 	it( 'downloads the key through cloudshell in Cloud Shell', () => {

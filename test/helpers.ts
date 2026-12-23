@@ -88,3 +88,14 @@ export const SITES = [
 export const sitesList = (): Response => json( { siteEntry: SITES } );
 // The route for sites.list alone: its URL ends at /sites.
 export const SITES_ROUTE = 'GET /webmasters/v3/sites$';
+
+// What the Admin API's accountSummaries.list answers in the tests: one
+// account with two GA4 properties.
+export const GA4_PROPERTIES = [ 'properties/123456', 'properties/654321' ];
+export const ACCOUNT_SUMMARIES = [ {
+	name: 'accountSummaries/1001', account: 'accounts/1001', displayName: 'Example',
+	propertySummaries: GA4_PROPERTIES.map( ( property, i ) => ( { property, displayName: `example ${ i + 1 }`, propertyType: 'PROPERTY_TYPE_ORDINARY', parent: 'accounts/1001' } ) ),
+} ];
+export const accountSummaries = (): Response => json( { accountSummaries: ACCOUNT_SUMMARIES } );
+// The route for accountSummaries.list alone.
+export const SUMMARIES_ROUTE = 'GET analyticsadmin.googleapis.com/v1beta/accountSummaries?';

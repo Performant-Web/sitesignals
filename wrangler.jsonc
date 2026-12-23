@@ -16,7 +16,8 @@
 	"observability": { "enabled": true },
 
 	"vars": {
-		// Which Google tools are on. This version has search-console.
+		// Which Google tools are on. This version has search-console and ga4;
+		// "search-console,ga4" adds Google Analytics 4 (README, Modules).
 		"MODULES": "search-console",
 		// "true" switches on sitemaps_delete. Everything else that changes
 		// something at Google asks for confirm: true each time.

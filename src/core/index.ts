@@ -3,6 +3,7 @@
 // is src/server/, the local one is bin/stdio.mjs.
 
 import { coreModule } from './access.js';
+import { ga4Module } from './ga4/index.js';
 import { serviceAccount, type Fetch } from './google.js';
 import { searchConsoleModule } from './search-console/index.js';
 import type { Module, ModuleDeps } from './tool.js';
@@ -27,6 +28,7 @@ export type Registry = Record<string, ( deps: ModuleDeps ) => Module>;
 // its module's name (ga4_run_report), so two modules cannot collide.
 export const AVAILABLE: Registry = {
 	'search-console': searchConsoleModule,
+	ga4: ga4Module,
 };
 
 // The modules a deployment asked for, ready to answer, followed by `core`
