@@ -271,7 +271,7 @@ describe( 'the MCP endpoint', () => {
 		const { access_token: token } = await tokens();
 		const res = await mcp( 'tools/list', {}, token, { ...testEnv, MODULES: 'search-console,merchant' } );
 		expect( res.status ).toBe( 500 );
-		expect( await res.json() ).toEqual( { error: 'server_error', error_description: 'MODULES: "merchant" is not a module of this version. It has: search-console, ga4, crux.' } );
+		expect( await res.json() ).toEqual( { error: 'server_error', error_description: 'MODULES: "merchant" is not a module of this version. It has: search-console, ga4, crux, pagespeed.' } );
 		expect( logs.find( ( l ) => l.event === 'error' ) ).toMatchObject( { error: expect.stringContaining( 'MODULES' ) as string } );
 	} );
 

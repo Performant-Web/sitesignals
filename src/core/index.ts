@@ -5,6 +5,7 @@
 import { coreModule } from './access.js';
 import { cruxModule } from './crux/index.js';
 import { ga4Module } from './ga4/index.js';
+import { pagespeedModule } from './pagespeed/index.js';
 import { serviceAccount, type Fetch } from './google.js';
 import { searchConsoleModule } from './search-console/index.js';
 import type { Module, ModuleDeps } from './tool.js';
@@ -34,6 +35,7 @@ export const AVAILABLE: Registry = {
 	'search-console': searchConsoleModule,
 	ga4: ga4Module,
 	crux: cruxModule,
+	pagespeed: pagespeedModule,
 };
 
 // The modules that cannot work without GOOGLE_API_KEY.

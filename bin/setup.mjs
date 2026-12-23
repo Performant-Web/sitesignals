@@ -28,10 +28,11 @@ export const APIS = {
 	'search-console': [ 'searchconsole.googleapis.com', 'siteverification.googleapis.com' ],
 	ga4: [ 'analyticsdata.googleapis.com', 'analyticsadmin.googleapis.com' ],
 	crux: [ 'chromeuxreport.googleapis.com', 'apikeys.googleapis.com' ],
+	pagespeed: [ 'pagespeedonline.googleapis.com', 'apikeys.googleapis.com' ],
 };
 
 // The modules that use the API key, and the APIs the key is restricted to.
-const KEYED = [ 'crux' ];
+const KEYED = [ 'crux', 'pagespeed' ];
 const KEY_TARGETS = [ 'chromeuxreport.googleapis.com', 'pagespeedonline.googleapis.com' ];
 const API_KEY_FILE = 'sitesignals-api-key.txt';
 

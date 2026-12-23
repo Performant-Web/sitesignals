@@ -9,7 +9,7 @@ sitesignals is an MCP server that lets Claude, Claude Code, Cursor or any other 
 | `search-console` | queries, pages, countries, devices, dates; index status of any URL; sitemaps | **on** |
 | `ga4` | sessions, users, key events, landing pages, any Google Analytics 4 report, realtime, funnels | **available**: add it to `MODULES` |
 | `crux` | real-user Core Web Vitals for any URL or origin, now and week by week | **available**: add it to `MODULES`, with an API key |
-| `pagespeed` | Lighthouse scores and lab data for a URL | planned |
+| `pagespeed` | a Lighthouse run on any URL: scores, lab metrics, every audit | **available**: add it to `MODULES`, with an API key |
 | `postmaster` | your domain's email reputation and spam rate | after a trial |
 
 ## Get started (about 15 minutes, once)
@@ -210,13 +210,31 @@ Both take `origin` or `url` (one of the two), `formFactor`, `metrics` and `field
 
 **Limits:** 150 queries a minute per Cloud project. Google has data only for pages and sites with enough Chrome traffic; for others it answers "not found", and the whole origin often has data where one page does not.
 
+### pagespeed
+
+Runs Lighthouse on any URL through Google's PageSpeed Insights, as the [PageSpeed Insights page](https://pagespeed.web.dev/) does: public, so any site. Off until `MODULES` names it (`search-console,pagespeed`).
+
+- **APIs:** PageSpeed Insights API. `sitesignals setup --modules search-console,pagespeed` turns it on and makes the API key below.
+- **Access:** none to add. The API takes no sign-in, only the key. It sends one when the deployment has `GOOGLE_API_KEY`, and none otherwise; but Google allows very few runs without a key, or none (it refused every keyless run while this was written), so set it.
+- **Google's reference:** [the PageSpeed Insights API](https://developers.google.com/speed/docs/insights/v5/get-started).
+
+| Tool | What it does |
+|---|---|
+| `pagespeed_run` | One Lighthouse run: category scores, lab metrics, each audit's verdict, and Chrome's real-user data for the page and its origin when Google has it |
+
+It takes `url`, `strategy` (`MOBILE` or `DESKTOP`), `category` (one or a list: `PERFORMANCE`, `ACCESSIBILITY`, `BEST_PRACTICES`, `SEO`, `AGENTIC_BROWSING`), `locale` and Google's other fields, sent as given.
+
+**The one answer this project trims by default.** Google's full answer is several hundred kilobytes (screenshots, every audit's details), more than a client takes from one tool call. So when `fields` is left out, the tool asks Google for the compact part: the real-user data, each category's score, and each audit's title, score and displayed value. `fields: "*"` asks for everything, and any other selector for just that part.
+
+**Limits:** a run takes 10 to 60 seconds. Google plans to stop including the real-user data in this answer; `crux` is the lasting source for it.
+
 ### Optional extras
 
-**`GOOGLE_API_KEY`**, an API key from the same Cloud project. `crux` needs it; nothing else does.
+**`GOOGLE_API_KEY`**, an API key from the same Cloud project. `crux` needs it, and `pagespeed` all but needs it; nothing else uses it.
 
 - **With the setup command:** `sitesignals setup --modules search-console,crux` makes a key named `sitesignals`, restricted to the Chrome UX Report and PageSpeed Insights APIs, and writes it to `sitesignals-api-key.txt` beside the key file (downloaded in Cloud Shell), without showing it.
 - **By hand:** [create an API key](https://cloud.google.com/docs/authentication/api-keys) in the project, and restrict it to the Chrome UX Report API (and the PageSpeed Insights API).
-- **Where it goes:** hosted, as a Secret named `GOOGLE_API_KEY` in your Worker's Settings, Variables and Secrets; locally, `"GOOGLE_API_KEY": "…"` in the `env` beside the key file's path. Then add `crux` to `MODULES`.
+- **Where it goes:** hosted, as a Secret named `GOOGLE_API_KEY` in your Worker's Settings, Variables and Secrets; locally, `"GOOGLE_API_KEY": "…"` in the `env` beside the key file's path. Then add `crux` or `pagespeed` (or both) to `MODULES`.
 
 The key goes to Google in a request header, never in an address, so it cannot end up in a log line.
 

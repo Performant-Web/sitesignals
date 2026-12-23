@@ -155,6 +155,19 @@ describe( 'sitesignals with crux on', () => {
 	} );
 } );
 
+describe( 'sitesignals with pagespeed on', () => {
+	it( 'runs with no API key, and asks Google for the compact answer', async () => {
+		const { client } = await start( { GOOGLE_SERVICE_ACCOUNT_KEY: keyFile, MODULES: 'pagespeed' } );
+		expect( ( await client.listTools() ).tools.map( ( t ) => t.name ) ).toEqual( [ 'pagespeed_run', 'access' ] );
+		const result = await client.callTool( { name: 'pagespeed_run', arguments: { url: 'https://example.com/', category: [ 'PERFORMANCE', 'SEO' ] } } );
+		expect( result.isError ).toBeFalsy();
+		expect( JSON.parse( result.content[ 0 ].text ) ).toMatchObject( { id: 'https://example.com/' } );
+		const [ line ] = sent();
+		expect( line ).toMatch( /^GET https:\/\/pagespeedonline\.googleapis\.com\/pagespeedonline\/v5\/runPagespeed\?url=https%3A%2F%2Fexample\.com%2F&category=PERFORMANCE&category=SEO&fields=id%2CanalysisUTCTimestamp/ );
+		expect( sent() ).toHaveLength( 1 );
+	} );
+} );
+
 describe( 'sitesignals started wrongly', () => {
 	it.each( [
 		[ 'no key', {}, /GOOGLE_SERVICE_ACCOUNT_KEY is not set/ ],
