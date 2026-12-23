@@ -56,8 +56,14 @@ const site = domain
 	: { identifier: url, type: 'SITE' };
 const method = domain ? 'DNS_TXT' : 'META';
 
-const { googleApi } = await loadCore();
-const api = googleApi( { serviceAccountKey: await readFile( key, 'utf8' ), scope: SCOPE } );
+const { googleApi, serviceAccount } = await loadCore();
+let credential;
+try {
+	credential = serviceAccount( await readFile( key, 'utf8' ) );
+} catch ( error ) {
+	stop( error.code === 'ENOENT' ? `no key file at ${ key }` : error.message );
+}
+const api = googleApi( { credential, scope: SCOPE } );
 
 const token = await api.call( 'POST', `${ BASE }/token`, 'siteVerification.getToken', { site, verificationMethod: method } );
 process.stdout.write( domain
@@ -70,7 +76,7 @@ try {
 	// Owning a site and having it in the account's Search Console list are two
 	// different things: sites.add puts it in the list that sites.list returns.
 	const siteUrl = domain ? `sc-domain:${ domain }` : url;
-	const console_ = googleApi( { serviceAccountKey: await readFile( key, 'utf8' ), scope: 'https://www.googleapis.com/auth/webmasters' } );
+	const console_ = googleApi( { credential, scope: 'https://www.googleapis.com/auth/webmasters' } );
 	await console_.call( 'PUT', `https://www.googleapis.com/webmasters/v3/sites/${ encodeURIComponent( siteUrl ) }`, 'sites.add' );
 	process.stdout.write( `Added ${ siteUrl } to the account's Search Console properties; the sites tool lists it within five minutes (its cache).\n` );
 } catch ( error ) {

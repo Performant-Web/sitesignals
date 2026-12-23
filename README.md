@@ -91,7 +91,7 @@ Enable with `MODULES=search-console,ga4,crux` (default: `search-console`).
 
 Every tool passes the API's own parameters through, so the agent decides at run time what it wants (dimensions, filters, date range, search type, fresh vs final data). A few conveniences sit on top: `compare_periods`, `page_history`, `top_movers`.
 
-The `search-console` tools. Every one but `sites` takes `siteUrl`, written as `sites` lists it:
+The `search-console` tools. Every one but `sites` and `access` takes `siteUrl`, written as `sites` lists it:
 
 | Tool | What it does |
 |---|---|
@@ -105,6 +105,9 @@ The `search-console` tools. Every one but `sites` takes `siteUrl`, written as `s
 | `sitemaps_submit` | Submits a sitemap. Refused without `confirm: true` |
 | `sitemaps_delete` | Removes a sitemap from the list. Off unless `ALLOW_WRITES=true` |
 | `site_info` | One property and the permission level on it |
+| `access` | What this deployment can read right now, per module, and the exact step (which email, on which page) where it can read nothing |
+
+The tools that are one API method (`search_analytics`, `inspect_url`, `sitemaps_list`, `sitemaps_get`, `site_info`) also take `fields`, Google's [partial response](https://developers.google.com/webmaster-tools/v1/how-tos/performance#partial): the agent names the parts of the answer it wants, for example `rows(keys,clicks)`, and only those come back.
 
 What the API cannot do is in the tool descriptions, so the agent knows: about 16 months of data, rare queries withheld, about 2,000 URL inspections a day per property, and no "Request indexing" (that button exists only in Search Console itself).
 

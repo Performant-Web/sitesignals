@@ -1,6 +1,10 @@
 // Signing in to Google as a service account, and calling its APIs. Web
 // Crypto and fetch only. An access token is kept in memory until a minute
 // before it expires; nothing is written anywhere.
+//
+// The modules are given a Credential, never the key: something that can
+// supply a Google access token for a scope. The service account is the one
+// kind there is today.
 
 import { b64url, pemToPkcs8, utf8 } from './keys.js';
 
@@ -92,8 +96,26 @@ async function googleError( res: Response, what: string ): Promise<GoogleError> 
 	return new GoogleError( res.status, reason, `${ what }: Google answered ${ res.status }${ reason ? ` ${ reason }` : '' }: ${ message }` );
 }
 
+export interface Credential {
+	// For messages that tell someone what to add where.
+	email: string;
+	token( scope: string ): Promise<string>;
+}
+
+// The service account as a credential. Throws on a key that cannot be one.
+export function serviceAccount( serviceAccountKey: string, fetcher: Fetch = fetch ): Credential {
+	const { client_email: email } = parseKey( serviceAccountKey );
+	return { email, token: ( scope ) => accessToken( serviceAccountKey, scope, fetcher ) };
+}
+
+// Google's partial response: every API here takes `fields`, a selector for
+// the parts of the answer to send back.
+export function withFields( url: string, fields?: string ): string {
+	return fields === undefined ? url : `${ url }${ url.includes( '?' ) ? '&' : '?' }fields=${ encodeURIComponent( fields ) }`;
+}
+
 export interface GoogleApi {
-	// The service account's email, for messages that tell someone what to add where.
+	// The credential's email, for messages that tell someone what to add where.
 	email: string;
 	// The HTTP status of the last answer, for the call log. 0 before any call.
 	lastStatus: number;
@@ -101,12 +123,12 @@ export interface GoogleApi {
 }
 
 // One signed-in caller for one scope. `what` names the API method in errors.
-export function googleApi( { serviceAccountKey, scope, fetcher = fetch }: { serviceAccountKey: string; scope: string; fetcher?: Fetch } ): GoogleApi {
+export function googleApi( { credential, scope, fetcher = fetch }: { credential: Credential; scope: string; fetcher?: Fetch } ): GoogleApi {
 	const api: GoogleApi = {
-		email: parseKey( serviceAccountKey ).client_email,
+		email: credential.email,
 		lastStatus: 0,
 		async call( method, url, what, body ) {
-			const token = await accessToken( serviceAccountKey, scope, fetcher );
+			const token = await credential.token( scope );
 			const res = await fetcher( url, {
 				method,
 				headers: { Authorization: `Bearer ${ token }`, ...( body === undefined ? {} : { 'Content-Type': 'application/json' } ) },

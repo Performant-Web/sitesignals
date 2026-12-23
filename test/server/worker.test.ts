@@ -17,7 +17,7 @@ import worker from '../../src/server/workers.js';
 import { SITES, SITES_ROUTE, fakeFetch, googleToken, json, serviceAccountKey, sitesList, type FakeFetch } from '../helpers.js';
 
 const ORIGIN = 'https://signals.example.com';
-const TOOLS = [ 'sites', 'search_analytics', 'compare_periods', 'page_history', 'top_movers', 'inspect_url', 'sitemaps_list', 'sitemaps_get', 'sitemaps_submit', 'site_info' ];
+const TOOLS = [ 'sites', 'search_analytics', 'compare_periods', 'page_history', 'top_movers', 'inspect_url', 'sitemaps_list', 'sitemaps_get', 'sitemaps_submit', 'site_info', 'access' ];
 const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
 
 let net: FakeFetch;
@@ -460,6 +460,8 @@ describe( 'sign-in', () => {
 		const { consentHtml } = await signIn();
 		expect( consentHtml ).toContain( 'Allow Claude to use this sitesignals server?' );
 		expect( consentHtml ).toContain( '<strong>claude.ai</strong>' );
+		// What it will be able to do comes from the modules that are on.
+		expect( consentHtml ).toContain( '<p>It will be able to read every Search Console property this server&#39;s Google service account has been added to: search numbers, index status and sitemaps. Submitting a sitemap asks for confirmation each time.</p>' );
 	} );
 
 	it( 'refuses any other GitHub login, logs it and stores nothing about it', async () => {

@@ -3,7 +3,7 @@
 // site that is not in the credential's own list (sites.list) is refused
 // before anything is asked about it.
 
-import { googleApi, type Fetch, type GoogleApi } from '../google.js';
+import { googleApi, withFields, type Credential, type Fetch, type GoogleApi } from '../google.js';
 import { InvalidInput } from '../tool.js';
 
 // The full scope, so sitemaps can be submitted once the service account is a
@@ -36,13 +36,16 @@ export interface SearchConsole {
 	api: GoogleApi;
 	// sites.list, as Google answered.
 	sites(): Promise<SiteEntry[]>;
+	// The properties that can be read right now, asked of Google afresh.
+	readable(): Promise<string[]>;
 	// The same site string if the credential can read it; otherwise throws SiteRefused.
 	allowed( siteUrl: unknown ): Promise<string>;
-	site( siteUrl: string ): Promise<unknown>;
-	searchAnalytics( siteUrl: string, body: Record<string, unknown> ): Promise<SearchAnalyticsResponse>;
-	inspectUrl( siteUrl: string, inspectionUrl: string, languageCode?: string ): Promise<unknown>;
-	sitemapsList( siteUrl: string, sitemapIndex?: string ): Promise<unknown>;
-	sitemapsGet( siteUrl: string, feedpath: string ): Promise<unknown>;
+	// `fields` is Google's partial-response selector, on the methods that read.
+	site( siteUrl: string, fields?: string ): Promise<unknown>;
+	searchAnalytics( siteUrl: string, body: Record<string, unknown>, fields?: string ): Promise<SearchAnalyticsResponse>;
+	inspectUrl( siteUrl: string, inspectionUrl: string, languageCode?: string, fields?: string ): Promise<unknown>;
+	sitemapsList( siteUrl: string, sitemapIndex?: string, fields?: string ): Promise<unknown>;
+	sitemapsGet( siteUrl: string, feedpath: string, fields?: string ): Promise<unknown>;
 	sitemapsSubmit( siteUrl: string, feedpath: string ): Promise<unknown>;
 	sitemapsDelete( siteUrl: string, feedpath: string ): Promise<unknown>;
 }
@@ -55,7 +58,7 @@ export class SiteRefused extends InvalidInput {
 	}
 }
 
-// Per service account, so a long-running process and a Worker isolate both
+// Per credential, so a long-running process and a Worker isolate both
 // ask Google for the list at most once per SITES_TTL.
 const listed = new Map<string, { at: number; sites: SiteEntry[] }>();
 
@@ -64,8 +67,8 @@ export function forgetSites(): void {
 	listed.clear();
 }
 
-export function searchConsole( { serviceAccountKey, fetcher = fetch, now = Date.now }: { serviceAccountKey: string; fetcher?: Fetch; now?: () => number } ): SearchConsole {
-	const api = googleApi( { serviceAccountKey, scope: SCOPE, fetcher } );
+export function searchConsole( { credential, fetcher = fetch, now = Date.now }: { credential: Credential; fetcher?: Fetch; now?: () => number } ): SearchConsole {
+	const api = googleApi( { credential, scope: SCOPE, fetcher } );
 	const base = ( siteUrl: string ): string => `${ WEBMASTERS }/sites/${ encodeURIComponent( siteUrl ) }`;
 
 	async function sites( fresh = false ): Promise<SiteEntry[]> {
@@ -85,6 +88,7 @@ export function searchConsole( { serviceAccountKey, fetcher = fetch, now = Date.
 	return {
 		api,
 		sites: () => sites( true ),
+		readable: async () => readable( await sites( true ) ),
 		async allowed( siteUrl ) {
 			if ( typeof siteUrl !== 'string' || ! siteUrl.trim() ) {
 				throw new InvalidInput( 'siteUrl: required. Call sites to see the properties, then pass one exactly as listed (for example sc-domain:example.com or https://example.com/).' );
@@ -100,11 +104,11 @@ export function searchConsole( { serviceAccountKey, fetcher = fetch, now = Date.
 			}
 			return siteUrl;
 		},
-		site: ( siteUrl ) => api.call( 'GET', base( siteUrl ), 'sites.get' ),
-		searchAnalytics: ( siteUrl, body ) => api.call( 'POST', `${ base( siteUrl ) }/searchAnalytics/query`, 'searchanalytics.query', body ) as Promise<SearchAnalyticsResponse>,
-		inspectUrl: ( siteUrl, inspectionUrl, languageCode ) => api.call( 'POST', INSPECT, 'urlInspection.index.inspect', { inspectionUrl, siteUrl, ...( languageCode ? { languageCode } : {} ) } ),
-		sitemapsList: ( siteUrl, sitemapIndex ) => api.call( 'GET', `${ base( siteUrl ) }/sitemaps${ sitemapIndex ? `?sitemapIndex=${ encodeURIComponent( sitemapIndex ) }` : '' }`, 'sitemaps.list' ),
-		sitemapsGet: ( siteUrl, feedpath ) => api.call( 'GET', `${ base( siteUrl ) }/sitemaps/${ encodeURIComponent( feedpath ) }`, 'sitemaps.get' ),
+		site: ( siteUrl, fields ) => api.call( 'GET', withFields( base( siteUrl ), fields ), 'sites.get' ),
+		searchAnalytics: ( siteUrl, body, fields ) => api.call( 'POST', withFields( `${ base( siteUrl ) }/searchAnalytics/query`, fields ), 'searchanalytics.query', body ) as Promise<SearchAnalyticsResponse>,
+		inspectUrl: ( siteUrl, inspectionUrl, languageCode, fields ) => api.call( 'POST', withFields( INSPECT, fields ), 'urlInspection.index.inspect', { inspectionUrl, siteUrl, ...( languageCode ? { languageCode } : {} ) } ),
+		sitemapsList: ( siteUrl, sitemapIndex, fields ) => api.call( 'GET', withFields( `${ base( siteUrl ) }/sitemaps${ sitemapIndex ? `?sitemapIndex=${ encodeURIComponent( sitemapIndex ) }` : '' }`, fields ), 'sitemaps.list' ),
+		sitemapsGet: ( siteUrl, feedpath, fields ) => api.call( 'GET', withFields( `${ base( siteUrl ) }/sitemaps/${ encodeURIComponent( feedpath ) }`, fields ), 'sitemaps.get' ),
 		sitemapsSubmit: ( siteUrl, feedpath ) => api.call( 'PUT', `${ base( siteUrl ) }/sitemaps/${ encodeURIComponent( feedpath ) }`, 'sitemaps.submit' ),
 		sitemapsDelete: ( siteUrl, feedpath ) => api.call( 'DELETE', `${ base( siteUrl ) }/sitemaps/${ encodeURIComponent( feedpath ) }`, 'sitemaps.delete' ),
 	};

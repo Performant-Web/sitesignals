@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { GoogleError, accessToken, forgetTokens, parseKey } from '../../src/core/google.js';
+import { GoogleError, accessToken, forgetTokens, googleApi, parseKey, serviceAccount, withFields } from '../../src/core/google.js';
 import { pemToPkcs8 } from '../../src/core/keys.js';
 import { SiteRefused, forgetSites, searchConsole } from '../../src/core/search-console/client.js';
 import { InvalidInput } from '../../src/core/tool.js';
@@ -62,6 +62,42 @@ describe( 'accessToken', () => {
 	} );
 } );
 
+describe( 'a credential', () => {
+	it( 'is the service account: its email, and a token for whichever scope is asked', async () => {
+		const net = fakeFetch( [ [ 'oauth2.googleapis.com/token', googleToken() ] ] );
+		const credential = serviceAccount( await serviceAccountKey(), net.fetch );
+		expect( credential.email ).toBe( SERVICE_ACCOUNT );
+		// Nothing but the email and the way to a token: the key is not on it.
+		expect( Object.keys( credential ).sort() ).toEqual( [ 'email', 'token' ] );
+		expect( JSON.stringify( credential ) ).not.toContain( 'PRIVATE KEY' );
+		expect( await credential.token( SCOPE ) ).toBe( 'google-token' );
+		expect( net.calls ).toHaveLength( 1 );
+	} );
+
+	it( 'refuses a key that cannot be one, before anything is asked', () => {
+		expect( () => serviceAccount( 'not json' ) ).toThrow( /GOOGLE_SERVICE_ACCOUNT_KEY is not JSON/ );
+		expect( () => serviceAccount( '{"type":"service_account"}' ) ).toThrow( /client_email or private_key/ );
+	} );
+
+	it( 'is all an API caller needs: any credential that supplies a token works', async () => {
+		const net = fakeFetch( [ [ 'example.googleapis.com', json( { ok: true } ) ] ] );
+		const scopes: string[] = [];
+		const api = googleApi( { credential: { email: 'someone@example.com', token: ( scope ) => Promise.resolve( scopes.push( scope ) ).then( () => 'another-token' ) }, scope: SCOPE, fetcher: net.fetch } );
+		expect( await api.call( 'GET', 'https://example.googleapis.com/v1/things', 'things.list' ) ).toEqual( { ok: true } );
+		expect( api.email ).toBe( 'someone@example.com' );
+		expect( scopes ).toEqual( [ SCOPE ] );
+		expect( net.calls[ 0 ]!.headers.get( 'Authorization' ) ).toBe( 'Bearer another-token' );
+	} );
+} );
+
+describe( 'fields', () => {
+	it( 'is added to the URL, encoded, after whatever is there', () => {
+		expect( withFields( 'https://example.googleapis.com/v1/a' ) ).toBe( 'https://example.googleapis.com/v1/a' );
+		expect( withFields( 'https://example.googleapis.com/v1/a', 'rows(keys,clicks)' ) ).toBe( 'https://example.googleapis.com/v1/a?fields=rows(keys%2Cclicks)' );
+		expect( withFields( 'https://example.googleapis.com/v1/a?b=1', 'x&y=2#z' ) ).toBe( 'https://example.googleapis.com/v1/a?b=1&fields=x%26y%3D2%23z' );
+	} );
+} );
+
 describe( 'the Search Console API', () => {
 	it( 'sends each method to its URL for the site it was given', async () => {
 		const net = fakeFetch( [
@@ -71,7 +107,7 @@ describe( 'the Search Console API', () => {
 			[ 'DELETE /sitemaps/', new Response( null, { status: 204 } ) ],
 			[ 'googleapis.com', json( { ok: true } ) ],
 		] );
-		const sc = searchConsole( { serviceAccountKey: await serviceAccountKey(), fetcher: net.fetch } );
+		const sc = searchConsole( { credential: serviceAccount( await serviceAccountKey(), net.fetch ), fetcher: net.fetch } );
 		const one = 'sc-domain:example.com';
 		const two = 'https://shop.example.org/';
 		expect( await sc.sites() ).toEqual( SITES );
@@ -101,12 +137,31 @@ describe( 'the Search Console API', () => {
 		expect( sc.api.lastStatus ).toBe( 200 );
 	} );
 
+	it( 'sends fields with the methods that read, and only when given', async () => {
+		const net = fakeFetch( [ [ 'oauth2.googleapis.com/token', googleToken() ], [ 'googleapis.com', json( {} ) ] ] );
+		const sc = searchConsole( { credential: serviceAccount( await serviceAccountKey(), net.fetch ), fetcher: net.fetch } );
+		const site = 'sc-domain:example.com';
+		const a = 'https://www.googleapis.com/webmasters/v3/sites/sc-domain%3Aexample.com';
+		await sc.searchAnalytics( site, {}, 'rows(keys,clicks)' );
+		await sc.inspectUrl( site, 'https://example.com/a', undefined, 'inspectionResult/indexStatusResult' );
+		await sc.sitemapsList( site, 'https://example.com/index.xml', 'sitemap(path,errors)' );
+		await sc.sitemapsGet( site, 'https://example.com/sitemap.xml', 'path' );
+		await sc.site( site, 'permissionLevel' );
+		expect( net.calls.slice( 1 ).map( ( c ) => c.url ) ).toEqual( [
+			`${ a }/searchAnalytics/query?fields=rows(keys%2Cclicks)`,
+			'https://searchconsole.googleapis.com/v1/urlInspection/index:inspect?fields=inspectionResult%2FindexStatusResult',
+			`${ a }/sitemaps?sitemapIndex=https%3A%2F%2Fexample.com%2Findex.xml&fields=sitemap(path%2Cerrors)`,
+			`${ a }/sitemaps/https%3A%2F%2Fexample.com%2Fsitemap.xml?fields=path`,
+			`${ a }?fields=permissionLevel`,
+		] );
+	} );
+
 	it( 'turns Google\'s error body into a GoogleError', async () => {
 		const net = fakeFetch( [
 			[ 'oauth2.googleapis.com/token', googleToken() ],
 			[ 'googleapis.com', json( { error: { code: 403, message: "User does not have sufficient permission for site 'sc-domain:example.com'.", status: 'PERMISSION_DENIED' } }, 403 ) ],
 		] );
-		const sc = searchConsole( { serviceAccountKey: await serviceAccountKey(), fetcher: net.fetch } );
+		const sc = searchConsole( { credential: serviceAccount( await serviceAccountKey(), net.fetch ), fetcher: net.fetch } );
 		const error = await sc.site( 'sc-domain:example.com' ).catch( ( e: unknown ) => e );
 		expect( error ).toBeInstanceOf( GoogleError );
 		expect( ( error as GoogleError ).status ).toBe( 403 );
@@ -123,7 +178,7 @@ describe( 'which sites are allowed', () => {
 			[ 'oauth2.googleapis.com/token', googleToken() ],
 			[ SITES_ROUTE, () => json( answers[ Math.min( n++, answers.length - 1 ) ] ) ],
 		] );
-		const sc = searchConsole( { serviceAccountKey: await serviceAccountKey(), fetcher: net.fetch, now: () => clock } );
+		const sc = searchConsole( { credential: serviceAccount( await serviceAccountKey(), net.fetch ), fetcher: net.fetch, now: () => clock } );
 		return { net, sc, tick: ( ms: number ) => ( clock += ms ) };
 	}
 	const listCalls = ( net: { to( part: string ): unknown[] } ): number => net.to( '/webmasters/v3/sites$' ).length;
