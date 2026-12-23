@@ -19,6 +19,28 @@
   "engines": {
     "node": ">=22"
   },
+  "cloudflare": {
+    "bindings": {
+      "GOOGLE_SERVICE_ACCOUNT_KEY": {
+        "description": "The whole JSON key file of your Google service account, on one line. README: Setup in Google."
+      },
+      "GITHUB_CLIENT_ID": {
+        "description": "Client ID of a GitHub OAuth App whose callback URL is this Worker's address followed by /callback. README: Try it, step 3."
+      },
+      "GITHUB_CLIENT_SECRET": {
+        "description": "A client secret generated for that GitHub OAuth App."
+      },
+      "ALLOWED_GITHUB_LOGIN": {
+        "description": "Your GitHub login. It is the one account that may sign in to this server."
+      },
+      "MODULES": {
+        "description": "Which Google tools are on. Leave as search-console."
+      },
+      "ALLOW_WRITES": {
+        "description": "Leave as false. true switches on the tools that remove things at Google."
+      }
+    }
+  },
   "scripts": {
     "dev": "wrangler dev",
     "types": "wrangler types --strict-vars=false",

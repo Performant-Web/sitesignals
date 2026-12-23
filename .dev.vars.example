@@ -1,0 +1,15 @@
+# The secrets a deployment needs. The Deploy to Cloudflare button asks for
+# each of these; `npx wrangler secret put <NAME>` sets one from a terminal.
+# For local work, copy this file to .dev.vars and fill it in. Never commit
+# .dev.vars.
+
+# The whole JSON key file of your Google service account, on one line.
+GOOGLE_SERVICE_ACCOUNT_KEY=
+
+# From a GitHub OAuth App whose callback URL is this Worker's address
+# followed by /callback.
+GITHUB_CLIENT_ID=
+GITHUB_CLIENT_SECRET=
+
+# The one GitHub login that may sign in.
+ALLOWED_GITHUB_LOGIN=
