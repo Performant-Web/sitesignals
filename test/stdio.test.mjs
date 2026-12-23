@@ -18,6 +18,7 @@ const ROOT = fileURLToPath( new URL( '..', import.meta.url ) );
 const BIN = join( ROOT, 'bin/stdio.mjs' );
 const FAKE = join( ROOT, 'test/fixtures/fake-google.mjs' );
 const TOOLS = [ 'sites', 'search_analytics', 'compare_periods', 'page_history', 'top_movers', 'inspect_url', 'sitemaps_list', 'sitemaps_get', 'sitemaps_submit', 'site_info', 'access' ];
+const GA4_TOOLS = [ 'ga4_properties', 'ga4_run_report', 'ga4_batch_run_reports', 'ga4_run_pivot_report', 'ga4_batch_run_pivot_reports', 'ga4_run_realtime_report', 'ga4_run_funnel_report', 'ga4_check_compatibility', 'ga4_metadata', 'ga4_quotas', 'ga4_property', 'ga4_data_retention', 'ga4_data_streams', 'ga4_key_events', 'ga4_custom_dimensions', 'ga4_custom_metrics', 'ga4_google_ads_links' ];
 
 let dir;
 let keyJson;
@@ -120,12 +121,32 @@ describe( 'sitesignals over stdio', () => {
 	} );
 } );
 
+describe( 'sitesignals with ga4 on', () => {
+	it( 'lists its 17 tools after search-console\'s, and runs a report on a property it can read', async () => {
+		const { client } = await start( { GOOGLE_SERVICE_ACCOUNT_KEY: keyFile, MODULES: 'search-console,ga4' } );
+		const names = ( await client.listTools() ).tools.map( ( t ) => t.name );
+		expect( names ).toEqual( [ ...TOOLS.filter( ( n ) => n !== 'access' ), ...GA4_TOOLS, 'access' ] );
+		const report = await client.callTool( { name: 'ga4_run_report', arguments: { property: 'properties/123456', dimensions: [ { name: 'country' } ], metrics: [ { name: 'sessions' } ] } } );
+		expect( report.isError ).toBeFalsy();
+		expect( JSON.parse( report.content[ 0 ].text ) ).toMatchObject( { rowCount: 1, asked: { dimensions: [ { name: 'country' } ], metrics: [ { name: 'sessions' } ], dateRanges: [ { startDate: '28daysAgo', endDate: 'yesterday' } ] } } );
+		const refused = await client.callTool( { name: 'ga4_metadata', arguments: { property: 'properties/999' } } );
+		expect( refused.content[ 0 ].text ).toMatch( /^Refused\. property: "properties\/999" is not a GA4 property this service account can read/ );
+		expect( sent() ).toEqual( [
+			'POST https://oauth2.googleapis.com/token',
+			'GET https://analyticsadmin.googleapis.com/v1beta/accountSummaries?pageSize=200',
+			'POST https://analyticsdata.googleapis.com/v1beta/properties/123456:runReport',
+			// Not in the list it kept, so the list is read again before refusing.
+			'GET https://analyticsadmin.googleapis.com/v1beta/accountSummaries?pageSize=200',
+		] );
+	} );
+} );
+
 describe( 'sitesignals started wrongly', () => {
 	it.each( [
 		[ 'no key', {}, /GOOGLE_SERVICE_ACCOUNT_KEY is not set/ ],
 		[ 'a path that is not there', { GOOGLE_SERVICE_ACCOUNT_KEY: '/nowhere/key.json' }, /neither a JSON key nor a file that can be read \(ENOENT\)/ ],
 		[ 'JSON that is not a key', { GOOGLE_SERVICE_ACCOUNT_KEY: '{"type":"service_account"}' }, /no client_email or private_key/ ],
-		[ 'a module this version does not have', { GOOGLE_SERVICE_ACCOUNT_KEY: 'KEYFILE', MODULES: 'ga4' }, /MODULES: "ga4" is not a module of this version/ ],
+		[ 'a module this version does not have', { GOOGLE_SERVICE_ACCOUNT_KEY: 'KEYFILE', MODULES: 'merchant' }, /MODULES: "merchant" is not a module of this version/ ],
 	] )( 'stops with what to fix: %s', ( _name, extra, message ) => {
 		const settings = extra.GOOGLE_SERVICE_ACCOUNT_KEY === 'KEYFILE' ? { ...extra, GOOGLE_SERVICE_ACCOUNT_KEY: keyFile } : extra;
 		const result = run( [], settings );

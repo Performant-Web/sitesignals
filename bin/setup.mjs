@@ -26,6 +26,7 @@ import { added, target, verifier, where } from './lib/verify.mjs';
 // The APIs each module needs in the Cloud project. Each module's pull request adds its row.
 export const APIS = {
 	'search-console': [ 'searchconsole.googleapis.com', 'siteverification.googleapis.com' ],
+	ga4: [ 'analyticsdata.googleapis.com', 'analyticsadmin.googleapis.com' ],
 };
 
 const ACCOUNT = 'sitesignals';
@@ -35,6 +36,7 @@ const CLOUD_SHELL = 'https://shell.cloud.google.com/?show=terminal';
 const KEY_POLICY = 'https://cloud.google.com/resource-manager/docs/organization-policy/restricting-service-accounts';
 const DEPLOY = 'https://deploy.workers.cloudflare.com/?url=https://github.com/Performant-Web/sitesignals';
 const ADD_PROPERTY = 'https://support.google.com/webmasters/answer/34592';
+const GA4_ADD_USER = 'https://support.google.com/analytics/answer/9305788';
 const NO_TERMINAL = 'https://github.com/Performant-Web/sitesignals#readme';
 
 const HELP = `sitesignals setup: the Google side in one command.
@@ -109,6 +111,9 @@ function options( argv ) {
 	const unknown = o.modules.find( ( m ) => ! APIS[ m ] );
 	if ( unknown !== undefined || ! o.modules.length ) {
 		throw new Stop( `--modules: unknown module ${ JSON.stringify( unknown ?? '' ) }. Modules: ${ Object.keys( APIS ).join( ', ' ) }.` );
+	}
+	if ( ( o.domain !== undefined || o.url !== undefined ) && ! o.modules.includes( 'search-console' ) ) {
+		throw new Stop( '--domain, --url: they give Search Console access, so --modules must include search-console.' );
 	}
 	o.wait = o.wait === undefined ? 300 : Number( o.wait );
 	if ( ! Number.isInteger( o.wait ) || o.wait < 0 ) {
@@ -355,7 +360,12 @@ async function run( o ) {
 	}
 
 	await keyFile( o, email, id );
-	const access = await searchConsoleAccess( o, email );
+	const access = o.modules.includes( 'search-console' ) ? await searchConsoleAccess( o, email ) : 0;
+	if ( o.modules.includes( 'ga4' ) ) {
+		// Adding a user takes the person's own Google Analytics access, which
+		// gcloud's sign-in does not carry, so this step is theirs.
+		say( `\nGoogle Analytics access: in Google Analytics, open Admin, then Property access management, then Add users, and add ${ email } with the role Viewer, for each GA4 property it should read (${ GA4_ADD_USER }). Then deploy with ga4 in MODULES (search-console,ga4).` );
+	}
 	await handOver( o.keyOut );
 
 	say( `\n${ access === 2 ? 'Nearly done' : 'Done' }:

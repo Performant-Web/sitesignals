@@ -11,14 +11,16 @@ import { createExecutionContext, reset, waitOnExecutionContext } from 'cloudflar
 import { env, exports } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forgetTokens } from '../../src/core/google.js';
+import { forgetProperties } from '../../src/core/ga4/client.js';
 import { forgetSites } from '../../src/core/search-console/client.js';
 import { statusPage } from '../../src/server/pages.js';
 import { redirectAllowed } from '../../src/server/signin.js';
 import worker from '../../src/server/workers.js';
-import { SITES, SITES_ROUTE, fakeFetch, googleToken, json, serviceAccountKey, sitesList, type FakeFetch } from '../helpers.js';
+import { ACCOUNT_SUMMARIES, SITES, SITES_ROUTE, SUMMARIES_ROUTE, accountSummaries, fakeFetch, googleToken, json, serviceAccountKey, sitesList, type FakeFetch } from '../helpers.js';
 
 const ORIGIN = 'https://signals.example.com';
 const TOOLS = [ 'sites', 'search_analytics', 'compare_periods', 'page_history', 'top_movers', 'inspect_url', 'sitemaps_list', 'sitemaps_get', 'sitemaps_submit', 'site_info', 'access' ];
+const GA4_TOOLS = [ 'ga4_properties', 'ga4_run_report', 'ga4_batch_run_reports', 'ga4_run_pivot_report', 'ga4_batch_run_pivot_reports', 'ga4_run_realtime_report', 'ga4_run_funnel_report', 'ga4_check_compatibility', 'ga4_metadata', 'ga4_quotas', 'ga4_property', 'ga4_data_retention', 'ga4_data_streams', 'ga4_key_events', 'ga4_custom_dimensions', 'ga4_custom_metrics', 'ga4_google_ads_links' ];
 const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
 
 let net: FakeFetch;
@@ -33,6 +35,7 @@ beforeEach( async () => {
 	await reset();
 	forgetTokens();
 	forgetSites();
+	forgetProperties();
 	logs.length = 0;
 	githubUser = { id: 583231, login: 'octocat' };
 	// Each answer is made when it is asked for: workerd does not let a
@@ -43,6 +46,7 @@ beforeEach( async () => {
 		[ 'api.github.com/user', () => json( githubUser ) ],
 		[ 'oauth2.googleapis.com/token', () => googleToken() ],
 		[ SITES_ROUTE, () => sitesList() ],
+		[ SUMMARIES_ROUTE, () => accountSummaries() ],
 		[ 'searchAnalytics/query', () => json( { rows: [ { keys: [ 'wp cron' ], clicks: 1, impressions: 9, ctr: 0.11, position: 4 } ] } ) ],
 	] );
 	vi.spyOn( globalThis, 'fetch' ).mockImplementation( net.fetch );
@@ -251,11 +255,23 @@ describe( 'the MCP endpoint', () => {
 		expect( list.result.tools.find( ( t ) => t.name === 'sitemaps_delete' )?.annotations.destructiveHint ).toBe( true );
 	} );
 
+	it( 'offers the 17 ga4 tools when MODULES turns it on, and answers one', async () => {
+		const { access_token: token } = await tokens();
+		const on = { ...testEnv, MODULES: 'search-console,ga4' };
+		const list = await ( await mcp( 'tools/list', {}, token, on ) ).json() as { result: { tools: { name: string }[] } };
+		const names = list.result.tools.map( ( t ) => t.name );
+		expect( names.filter( ( n ) => n.startsWith( 'ga4_' ) ) ).toEqual( GA4_TOOLS );
+		expect( names.filter( ( n ) => ! n.startsWith( 'ga4_' ) ) ).toEqual( TOOLS );
+		const call = await ( await mcp( 'tools/call', { name: 'ga4_properties', arguments: {} }, token, on ) ).json() as { result: { content: { text: string }[] } };
+		expect( JSON.parse( call.result.content[ 0 ]!.text ) ).toEqual( { accountSummaries: ACCOUNT_SUMMARIES } );
+		expect( logs.find( ( l ) => l.event === 'tool' ) ).toMatchObject( { tool: 'ga4_properties', login: 'octocat', google: 200, ok: true } );
+	} );
+
 	it( 'answers a wrong setting with what to fix, and logs it', async () => {
 		const { access_token: token } = await tokens();
-		const res = await mcp( 'tools/list', {}, token, { ...testEnv, MODULES: 'search-console,ga4' } );
+		const res = await mcp( 'tools/list', {}, token, { ...testEnv, MODULES: 'search-console,merchant' } );
 		expect( res.status ).toBe( 500 );
-		expect( await res.json() ).toEqual( { error: 'server_error', error_description: 'MODULES: "ga4" is not a module of this version. It has: search-console.' } );
+		expect( await res.json() ).toEqual( { error: 'server_error', error_description: 'MODULES: "merchant" is not a module of this version. It has: search-console, ga4.' } );
 		expect( logs.find( ( l ) => l.event === 'error' ) ).toMatchObject( { error: expect.stringContaining( 'MODULES' ) as string } );
 	} );
 

@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { forgetTokens } from '../../src/core/google.js';
 import { AVAILABLE, callTool, loadModules, type CallLog, type Module, type Registry } from '../../src/core/index.js';
+import { forgetProperties } from '../../src/core/ga4/client.js';
 import { forgetSites } from '../../src/core/search-console/client.js';
 import { searchAnalyticsBody } from '../../src/core/search-console/tools.js';
 import { InvalidInput } from '../../src/core/tool.js';
-import { SERVICE_ACCOUNT, SITES, SITES_ROUTE, fakeFetch, googleToken, json, serviceAccountKey, sitesList, type FakeFetch } from '../helpers.js';
+import { SERVICE_ACCOUNT, SITES, SITES_ROUTE, SUMMARIES_ROUTE, accountSummaries, fakeFetch, googleToken, json, serviceAccountKey, sitesList, type FakeFetch } from '../helpers.js';
 
 const NOW = Date.parse( '2026-12-12T11:07:00Z' );
 const SITE = 'sc-domain:example.com';
@@ -14,13 +15,14 @@ const EVERY_MODULE = Object.keys( AVAILABLE ).join( ',' );
 beforeEach( () => {
 	forgetTokens();
 	forgetSites();
+	forgetProperties();
 } );
 
 type Result = Awaited<ReturnType<typeof callTool>>;
 
 async function setup( routes: Parameters<typeof fakeFetch>[ 0 ] = [], settings: { allowWrites?: string | boolean; modules?: string } = {}, registry?: Registry ): Promise<{ net: FakeFetch; logs: CallLog[]; modules: Module[]; names: string[]; schemas: Record<string, unknown>[]; call: ( name: string, args: Record<string, unknown> ) => Promise<Result> }> {
 	// Routes given by a test come first, so one can answer for sites.list itself.
-	const net = fakeFetch( [ [ 'oauth2.googleapis.com/token', googleToken() ], ...routes, [ SITES_ROUTE, sitesList() ] ] );
+	const net = fakeFetch( [ [ 'oauth2.googleapis.com/token', googleToken() ], ...routes, [ SITES_ROUTE, sitesList() ], [ SUMMARIES_ROUTE, accountSummaries() ] ] );
 	const modules = loadModules( { serviceAccountKey: await serviceAccountKey(), fetcher: net.fetch, ...settings }, registry );
 	const logs: CallLog[] = [];
 	const tools = modules.flatMap( ( m ) => m.tools );
@@ -117,7 +119,7 @@ describe( 'the tools', () => {
 	} );
 
 	it( 'list no enum for a value of Google\'s, so a client cannot refuse one Google added later', async () => {
-		const { modules } = await setup();
+		const { modules } = await setup( [], { allowWrites: 'true', modules: EVERY_MODULE } );
 		const enums: string[] = [];
 		const walk = ( node: unknown, at: string ): void => {
 			if ( node && typeof node === 'object' ) {
@@ -211,9 +213,21 @@ const GATED: Record<string, Gated> = {
 	sitemaps_submit: site( { feedpath: 'https://other.com/sitemap.xml', confirm: true } ),
 	sitemaps_delete: site( { feedpath: 'https://other.com/sitemap.xml', confirm: true } ),
 };
-const UNGATED: Record<string, 'lists' | 'public'> = { sites: 'lists', access: 'lists' };
+const property = ( args: Record<string, unknown> = {} ): Gated => ( {
+	resource: 'property', other: 'properties/999999', args,
+	refusal: /^Refused\. property: "properties\/999999" is not a GA4 property this service account can read/,
+	missing: /^Refused\. property: required/,
+} );
+Object.assign( GATED, Object.fromEntries( [
+	'ga4_run_report', 'ga4_run_pivot_report', 'ga4_run_realtime_report', 'ga4_run_funnel_report', 'ga4_check_compatibility', 'ga4_metadata', 'ga4_quotas',
+	'ga4_property', 'ga4_data_retention', 'ga4_data_streams', 'ga4_key_events', 'ga4_custom_dimensions', 'ga4_custom_metrics', 'ga4_google_ads_links',
+].map( ( name ) => [ name, property() ] ) ), {
+	ga4_batch_run_reports: property( { requests: [ { metrics: [ { name: 'sessions' } ] } ] } ),
+	ga4_batch_run_pivot_reports: property( { requests: [ { metrics: [ { name: 'sessions' } ] } ] } ),
+} );
+const UNGATED: Record<string, 'lists' | 'public'> = { sites: 'lists', access: 'lists', ga4_properties: 'lists' };
 // What may be fetched while refusing: the sign-in, and each module's own list.
-const LISTS = [ '/token', '/webmasters/v3/sites' ];
+const LISTS = [ '/token', '/webmasters/v3/sites', '/v1beta/accountSummaries?pageSize=200' ];
 
 describe( 'something the credential cannot read', () => {
 	const everything = (): ReturnType<typeof setup> => setup( [], { allowWrites: 'true', modules: EVERY_MODULE } );
@@ -248,7 +262,7 @@ describe( 'something the credential cannot read', () => {
 		}
 		// Only the sign-in and the lists were fetched: no URL or body names what was refused.
 		expect( net.calls.filter( ( c ) => ! LISTS.some( ( end ) => c.url.endsWith( end ) ) ).map( ( c ) => c.url ) ).toEqual( [] );
-		expect( JSON.stringify( net.calls.map( ( c ) => [ c.url, c.body ] ) ) ).not.toContain( 'other.com' );
+		expect( JSON.stringify( net.calls.map( ( c ) => [ c.url, c.body ] ) ) ).not.toMatch( /other\.com|999999/ );
 		expect( logs ).toHaveLength( Object.keys( GATED ).length );
 		expect( logs.every( ( l ) => l.ok === false && /is not a .* this service account can read/.test( l.error ?? '' ) ) ).toBe( true );
 	} );
@@ -337,6 +351,8 @@ describe( 'fields', () => {
 } );
 
 describe( 'access', () => {
+	// ga4 is in this version and off unless MODULES names it.
+	const GA4_OFF = { module: 'ga4', on: false, turnOn: 'Add ga4 to MODULES and deploy (hosted: MODULES in wrangler.jsonc; local: the MODULES environment variable).' };
 	const HOW = `Make ${ SERVICE_ACCOUNT } a user of the property in Search Console (Settings, Users and permissions). If Search Console answers "email not found", run bin/verify.mjs from the sitesignals repo: it makes the service account an owner of the site through Google's Site Verification API.`;
 
 	it( 'says what each module can read, asked of Google afresh', async () => {
@@ -344,7 +360,7 @@ describe( 'access', () => {
 		await call( 'sites', {} );
 		expect( data( await call( 'access', {} ) ) ).toEqual( {
 			serviceAccount: SERVICE_ACCOUNT,
-			modules: [ { module: 'search-console', on: true, resource: 'siteUrl', listTool: 'sites', canRead: [ 'sc-domain:example.com', 'https://shop.example.org/' ] } ],
+			modules: [ { module: 'search-console', on: true, resource: 'siteUrl', listTool: 'sites', canRead: [ 'sc-domain:example.com', 'https://shop.example.org/' ] }, GA4_OFF ],
 		} );
 		expect( net.to( '/webmasters/v3/sites$' ) ).toHaveLength( 2 );
 		expect( logs.at( -1 ) ).toMatchObject( { tool: 'access', ok: true, google: 200 } );
@@ -352,12 +368,12 @@ describe( 'access', () => {
 
 	it( 'names the email and the page when nothing can be read yet', async () => {
 		const { call } = await setup( [ [ SITES_ROUTE, json( {} ) ] ] );
-		expect( data( await call( 'access', {} ) ).modules ).toEqual( [ { module: 'search-console', on: true, resource: 'siteUrl', listTool: 'sites', canRead: [], howToAdd: HOW } ] );
+		expect( data( await call( 'access', {} ) ).modules ).toEqual( [ { module: 'search-console', on: true, resource: 'siteUrl', listTool: 'sites', canRead: [], howToAdd: HOW }, GA4_OFF ] );
 	} );
 
 	it( 'does not count an unverified property as readable', async () => {
 		const { call } = await setup( [ [ SITES_ROUTE, json( { siteEntry: [ { siteUrl: 'sc-domain:unverified.example', permissionLevel: 'siteUnverifiedUser' } ] } ) ] ] );
-		expect( data( await call( 'access', {} ) ).modules ).toMatchObject( [ { canRead: [], howToAdd: HOW } ] );
+		expect( data( await call( 'access', {} ) ).modules ).toMatchObject( [ { canRead: [], howToAdd: HOW }, GA4_OFF ] );
 	} );
 
 	// Two made-up modules beside the real one: one whose list fails, one that is off.
@@ -385,6 +401,7 @@ describe( 'access', () => {
 		expect( data( result ).modules ).toEqual( [
 			{ module: 'search-console', on: true, resource: 'siteUrl', listTool: 'sites', canRead: [ 'sc-domain:example.com', 'https://shop.example.org/' ] },
 			{ module: 'broken', on: true, error: 'things.list: Google answered 403 PERMISSION_DENIED: The API is not enabled.' },
+			GA4_OFF,
 			{ module: 'spare', on: false, turnOn: 'Add spare to MODULES and deploy (hosted: MODULES in wrangler.jsonc; local: the MODULES environment variable).' },
 		] );
 		// The log has the worst status any module got.
@@ -395,7 +412,7 @@ describe( 'access', () => {
 		const { call } = await setup( [ [ SITES_ROUTE, json( { error: { code: 403, message: 'Google Search Console API has not been used in project 123 before or it is disabled.', status: 'PERMISSION_DENIED' } }, 403 ) ] ] );
 		const result = await call( 'access', {} );
 		expect( result.isError ).toBeUndefined();
-		expect( data( result ).modules ).toEqual( [ { module: 'search-console', on: true, error: 'sites.list: Google answered 403 PERMISSION_DENIED: Google Search Console API has not been used in project 123 before or it is disabled.' } ] );
+		expect( data( result ).modules ).toEqual( [ { module: 'search-console', on: true, error: 'sites.list: Google answered 403 PERMISSION_DENIED: Google Search Console API has not been used in project 123 before or it is disabled.' }, GA4_OFF ] );
 	} );
 
 	it( 'takes no arguments', async () => {
@@ -683,7 +700,7 @@ describe( 'modules', () => {
 	it( 'does not take core, or a property of every object, as a module name', async () => {
 		const key = await serviceAccountKey();
 		for ( const name of [ 'core', 'constructor', 'toString', '__proto__' ] ) {
-			expect( () => loadModules( { serviceAccountKey: key, modules: name } ), name ).toThrow( `MODULES: "${ name }" is not a module of this version. It has: search-console.` );
+			expect( () => loadModules( { serviceAccountKey: key, modules: name } ), name ).toThrow( `MODULES: "${ name }" is not a module of this version. It has: search-console, ga4.` );
 		}
 	} );
 
@@ -694,7 +711,7 @@ describe( 'modules', () => {
 
 	it( 'says which module this version does not have', async () => {
 		const key = await serviceAccountKey();
-		expect( () => loadModules( { serviceAccountKey: key, modules: 'search-console,ga4' } ) ).toThrow( 'MODULES: "ga4" is not a module of this version. It has: search-console.' );
+		expect( () => loadModules( { serviceAccountKey: key, modules: 'search-console,merchant' } ) ).toThrow( 'MODULES: "merchant" is not a module of this version. It has: search-console, ga4.' );
 	} );
 
 	it( 'says when there is no key, or a bad one', () => {

@@ -64,9 +64,10 @@ What the README's steps made, in the order to take it down. Each is in your own 
 4. **The copy of the repo** the button made in your GitHub account: the repository's Settings, at the bottom, Delete this repository. Deleting it also ends the Worker's builds; if the Worker is already gone, they are gone with it.
 5. **The GitHub OAuth App:** [github.com/settings/developers](https://github.com/settings/developers), the app, Delete application.
 6. **The DNS record** the setup command printed: the TXT record whose value starts with `google-site-verification=` and that you added in step 1. Keep the one you added when you first verified the site yourself.
-7. **The service account's access to Search Console:** the property's Settings, Users and permissions, the service account's row. As a verified owner it is removed with Unverify, which Google allows once its record (6) is gone; added by hand as a user, with Remove access.
-8. **The Cloud project,** with the service account and its key: `gcloud projects delete <project-id>` in Cloud Shell (the setup command printed the id), or the [console's Manage resources page](https://console.cloud.google.com/cloud-resource-manager), the project, Delete. Google keeps a deleted project for 30 days before removing it for good.
-9. **Any copy of the key file** still on your computer or in Cloud Shell (`rm sitesignals-key.json`).
+7. **The service account's access to Google Analytics,** if `ga4` was on: Admin, Property access management, the service account's row, Remove access.
+8. **The service account's access to Search Console:** the property's Settings, Users and permissions, the service account's row. As a verified owner it is removed with Unverify, which Google allows once its record (6) is gone; added by hand as a user, with Remove access.
+9. **The Cloud project,** with the service account and its key: `gcloud projects delete <project-id>` in Cloud Shell (the setup command printed the id), or the [console's Manage resources page](https://console.cloud.google.com/cloud-resource-manager), the project, Delete. Google keeps a deleted project for 30 days before removing it for good.
+10. **Any copy of the key file** still on your computer or in Cloud Shell (`rm sitesignals-key.json`).
 
 ## Other hosts
 

@@ -7,7 +7,7 @@ sitesignals is an MCP server that lets Claude, Claude Code, Cursor or any other 
 | Module | What your agent can ask | Status |
 |---|---|---|
 | `search-console` | queries, pages, countries, devices, dates; index status of any URL; sitemaps | **on** |
-| `ga4` | sessions, users, conversions, landing pages, any Google Analytics 4 report | next |
+| `ga4` | sessions, users, key events, landing pages, any Google Analytics 4 report, realtime, funnels | **available**: add it to `MODULES` |
 | `crux` | real-user Core Web Vitals for a URL or origin | planned |
 | `pagespeed` | Lighthouse scores and lab data for a URL | planned |
 | `postmaster` | your domain's email reputation and spam rate | after a trial |
@@ -160,6 +160,38 @@ The tools that are one API method (`search_analytics`, `inspect_url`, `sitemaps_
 Values (a dimension, a search type, an operator, a scope) are sent exactly as given and are not checked against a list, so one Google adds later works without a new version; Google's own error says when one is wrong.
 
 **Limits,** also in the tool descriptions so the agent knows them: about 16 months of data, the newest two days usually incomplete, rare queries withheld, hourly data for about the last ten days, about 2,000 URL inspections a day per property, and no "Request indexing" (that button exists only in Search Console itself). The AI Overviews and AI Mode figures (`scope: "generativeAi"`, from 2026-05-18) are clicks, impressions and CTR as one total per row: no position and no breakdown by query. Branded against non-branded starts 2026-02-21, and only for eligible top-level properties.
+
+### ga4
+
+Reads the Google Analytics 4 properties the service account has been added to, and refuses any other. It is off until `MODULES` names it: `search-console,ga4`.
+
+- **APIs:** Google Analytics Data API and Google Analytics Admin API. `sitesignals setup --modules search-console,ga4` turns them on; by hand, [enable both](https://console.cloud.google.com/flows/enableapi?apiid=analyticsdata.googleapis.com,analyticsadmin.googleapis.com) in the service account's Cloud project.
+- **Access:** in Google Analytics, Admin, Property access management, Add users: the service account's email, with the role **Viewer** ([Google's page](https://support.google.com/analytics/answer/9305788)). For every property it should read.
+- **Google's reference:** [the Data API](https://developers.google.com/analytics/devguides/reporting/data/v1), [its dimensions and metrics](https://developers.google.com/analytics/devguides/reporting/data/v1/api-schema), [quotas](https://developers.google.com/analytics/devguides/reporting/data/v1/quotas).
+
+Every tool but `ga4_properties` takes `property` (`properties/123456`, as `ga4_properties` lists it) and `fields`, and is one API method with that method's own request fields:
+
+| Tool | What it does |
+|---|---|
+| `ga4_properties` | The accounts and properties this deployment can read |
+| `ga4_run_report` | A report: metrics by dimensions, for date ranges, filtered, ordered, compared, paged |
+| `ga4_batch_run_reports` | Up to five reports on one property in one call |
+| `ga4_run_pivot_report`, `ga4_batch_run_pivot_reports` | The same as pivot tables |
+| `ga4_run_realtime_report` | The last 30 minutes (60 on a 360 property) |
+| `ga4_run_funnel_report` | A funnel: how many completed each step, and where they dropped off (Google's v1alpha) |
+| `ga4_check_compatibility` | Which dimensions and metrics can go together in a report |
+| `ga4_metadata` | Every dimension and metric of the property, its custom ones included |
+| `ga4_quotas` | What is left of the property's quota (Google's v1alpha) |
+| `ga4_property`, `ga4_data_retention` | The property's settings, and how long it keeps data |
+| `ga4_data_streams`, `ga4_key_events`, `ga4_custom_dimensions`, `ga4_custom_metrics`, `ga4_google_ads_links` | What the property is set up with |
+
+Dimension and metric names are the property's own and are sent as given: the agent finds them with `ga4_metadata`. Left out, `dateRanges` is the last 28 days to yesterday; nothing else is filled in.
+
+**Limits:** each report costs tokens from the property's quota (a standard property has 200,000 a day and 40,000 an hour, of which one Cloud project, so one deployment, can use 14,000 an hour; and 10 requests at once; [Google's table](https://developers.google.com/analytics/devguides/reporting/data/v1/quotas)); `returnPropertyQuota: true` shows what a report left. Google withholds rows with very few users when a report could identify someone (thresholds), and marks sampled data in the answer's metadata.
+
+**Left out:** audience exports, audience lists, recurring audience lists and report tasks (each creates something at Google), `chat` (another scope, and an answer rather than data), conversion events (replaced by key events), and Firebase links (for apps).
+
+Google has [its own Analytics MCP server](https://github.com/googleanalytics/google-analytics-mcp), which runs on your computer. This module exists so that one server, signed in once, has Search Console and Analytics side by side.
 
 ### Optional extras
 

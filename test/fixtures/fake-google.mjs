@@ -9,6 +9,9 @@ import process from 'node:process';
 
 const json = ( body, status = 200 ) => new Response( JSON.stringify( body ), { status, headers: { 'Content-Type': 'application/json' } } );
 
+// What the Admin API lists for the ga4 module: one account, one property.
+const ACCOUNT_SUMMARIES = [ { name: 'accountSummaries/1001', account: 'accounts/1001', displayName: 'Example', propertySummaries: [ { property: 'properties/123456', displayName: 'example.com', propertyType: 'PROPERTY_TYPE_ORDINARY', parent: 'accounts/1001' } ] } ];
+
 const SITES = [
 	{ siteUrl: 'sc-domain:example.com', permissionLevel: 'siteRestrictedUser' },
 	{ siteUrl: 'https://shop.example.org/', permissionLevel: 'siteFullUser' },
@@ -25,6 +28,12 @@ globalThis.fetch = async ( input, init = {} ) => {
 	}
 	if ( url === 'https://www.googleapis.com/webmasters/v3/sites' ) {
 		return json( { siteEntry: SITES } );
+	}
+	if ( url.startsWith( 'https://analyticsadmin.googleapis.com/v1beta/accountSummaries?' ) ) {
+		return json( { accountSummaries: ACCOUNT_SUMMARIES } );
+	}
+	if ( method === 'POST' && url.startsWith( 'https://analyticsdata.googleapis.com/v1beta/properties/123456:runReport' ) ) {
+		return json( { dimensionHeaders: [ { name: 'country' } ], metricHeaders: [ { name: 'sessions', type: 'TYPE_INTEGER' } ], rows: [ { dimensionValues: [ { value: 'Canada' } ], metricValues: [ { value: '42' } ] } ], rowCount: 1, asked: JSON.parse( init.body ) } );
 	}
 	if ( url.endsWith( '/searchAnalytics/query' ) ) {
 		const body = JSON.parse( init.body );

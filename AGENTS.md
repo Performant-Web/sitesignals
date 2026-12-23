@@ -27,6 +27,7 @@ src/core/                 what both entries share: web standards only
   index.ts                loadModules: which modules a deployment has on
   access.ts               the access tool: what each module can read, and what to add where
   search-console/         client (the API and the site check), tools, compare
+  ga4/                    client (the Data and Admin APIs, the property check), tools
 src/server/
   app.ts                  the MCP endpoint as a Hono app, the same on every host
   workers.ts              the Cloudflare Workers entry: OAuth provider around app.ts
