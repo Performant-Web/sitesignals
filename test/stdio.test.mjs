@@ -141,6 +141,9 @@ describe( 'sitesignals started wrongly', () => {
 		const help = run( [ '--help' ], {} );
 		expect( help.status ).toBe( 0 );
 		expect( help.stdout ).toMatch( /GOOGLE_SERVICE_ACCOUNT_KEY {3}required/ );
+		// It points to setup for the property's access, and to the README for the rest.
+		expect( help.stdout ).toMatch( /sitesignals setup --domain example\.com also gives/ );
+		expect( help.stdout ).toContain( 'https://github.com/Performant-Web/sitesignals#readme' );
 		expect( run( [ '--nope' ], {} ) ).toMatchObject( { status: 1, stderr: 'sitesignals: unknown option --nope. See --help.\n' } );
 	} );
 } );

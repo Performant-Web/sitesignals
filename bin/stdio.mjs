@@ -26,8 +26,11 @@ Settings (environment variables):
   MODULES                      default search-console
   ALLOW_WRITES                 "true" switches on sitemaps_delete
 
-Add the service account's email to each Search Console property
-(Settings, Users and permissions) as a Restricted user.`;
+sitesignals setup --domain example.com also gives the service account access
+to that Search Console property. Or add its email by hand, in the property's
+Settings, Users and permissions, as a Restricted user.
+
+Getting started, hosted or local: https://github.com/Performant-Web/sitesignals#readme`;
 
 function stop( message ) {
 	process.stderr.write( `sitesignals: ${ message }\n` );
