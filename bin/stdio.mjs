@@ -6,6 +6,7 @@
 //   GOOGLE_SERVICE_ACCOUNT_KEY   the service account's JSON key, or the path of the key file
 //   MODULES                      optional, default search-console
 //   ALLOW_WRITES                 optional, "true" switches on sitemaps_delete
+//   GOOGLE_API_KEY               optional, an API key: crux needs one
 //
 // stdout carries the protocol, so everything said to a person goes to stderr.
 
@@ -25,6 +26,7 @@ Settings (environment variables):
   GOOGLE_SERVICE_ACCOUNT_KEY   required: the service account's JSON key, or the path of the key file
   MODULES                      default search-console
   ALLOW_WRITES                 "true" switches on sitemaps_delete
+  GOOGLE_API_KEY               an API key, for crux (required there)
 
 sitesignals setup --domain example.com also gives the service account access
 to that Search Console property. Or add its email by hand, in the property's
@@ -88,7 +90,7 @@ try {
 	const key = await serviceAccountKey();
 	// Checked now, so a bad key is said here and not on the first tool call.
 	core.parseKey( key );
-	modules = core.loadModules( { serviceAccountKey: key, modules: process.env.MODULES, allowWrites: process.env.ALLOW_WRITES } );
+	modules = core.loadModules( { serviceAccountKey: key, modules: process.env.MODULES, allowWrites: process.env.ALLOW_WRITES, apiKey: process.env.GOOGLE_API_KEY } );
 } catch ( error ) {
 	stop( error.message );
 }

@@ -12,7 +12,7 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const ROOT = fileURLToPath( new URL( '..', import.meta.url ) );
 const BIN = join( ROOT, 'bin/stdio.mjs' );
@@ -141,12 +141,27 @@ describe( 'sitesignals with ga4 on', () => {
 	} );
 } );
 
+describe( 'sitesignals with crux on', () => {
+	it( 'takes GOOGLE_API_KEY, sends it to Google in no URL, and writes it in no log line', async () => {
+		const { client, stderr } = await start( { GOOGLE_SERVICE_ACCOUNT_KEY: keyFile, MODULES: 'crux', GOOGLE_API_KEY: 'MADE-UP-API-KEY-MARKER' } );
+		expect( ( await client.listTools() ).tools.map( ( t ) => t.name ) ).toEqual( [ 'crux_query', 'crux_history', 'access' ] );
+		const result = await client.callTool( { name: 'crux_query', arguments: { origin: 'https://example.com' } } );
+		expect( result.isError ).toBeFalsy();
+		// The fake answers only when the key came in the header.
+		expect( JSON.parse( result.content[ 0 ].text ) ).toMatchObject( { record: { key: { origin: 'https://example.com' } } } );
+		expect( sent() ).toEqual( [ 'POST https://chromeuxreport.googleapis.com/v1/records:queryRecord' ] );
+		await vi.waitFor( () => expect( stderr() ).toContain( '"tool":"crux_query"' ) );
+		expect( stderr() ).not.toContain( 'API-KEY-MARKER' );
+	} );
+} );
+
 describe( 'sitesignals started wrongly', () => {
 	it.each( [
 		[ 'no key', {}, /GOOGLE_SERVICE_ACCOUNT_KEY is not set/ ],
 		[ 'a path that is not there', { GOOGLE_SERVICE_ACCOUNT_KEY: '/nowhere/key.json' }, /neither a JSON key nor a file that can be read \(ENOENT\)/ ],
 		[ 'JSON that is not a key', { GOOGLE_SERVICE_ACCOUNT_KEY: '{"type":"service_account"}' }, /no client_email or private_key/ ],
 		[ 'a module this version does not have', { GOOGLE_SERVICE_ACCOUNT_KEY: 'KEYFILE', MODULES: 'merchant' }, /MODULES: "merchant" is not a module of this version/ ],
+		[ 'crux without an API key', { GOOGLE_SERVICE_ACCOUNT_KEY: 'KEYFILE', MODULES: 'search-console,crux' }, /MODULES has crux, which needs GOOGLE_API_KEY/ ],
 	] )( 'stops with what to fix: %s', ( _name, extra, message ) => {
 		const settings = extra.GOOGLE_SERVICE_ACCOUNT_KEY === 'KEYFILE' ? { ...extra, GOOGLE_SERVICE_ACCOUNT_KEY: keyFile } : extra;
 		const result = run( [], settings );
@@ -162,6 +177,7 @@ describe( 'sitesignals started wrongly', () => {
 		const help = run( [ '--help' ], {} );
 		expect( help.status ).toBe( 0 );
 		expect( help.stdout ).toMatch( /GOOGLE_SERVICE_ACCOUNT_KEY {3}required/ );
+		expect( help.stdout ).toMatch( /GOOGLE_API_KEY {15}an API key, for crux/ );
 		// It points to setup for the property's access, and to the README for the rest.
 		expect( help.stdout ).toMatch( /sitesignals setup --domain example\.com also gives/ );
 		expect( help.stdout ).toContain( 'https://github.com/Performant-Web/sitesignals#readme' );

@@ -34,6 +34,8 @@
 	//   GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET
 	// Until they are, nobody can sign in, and the Worker's front page gives
 	// the steps with its own address filled in.
+	//
+	// One more is optional: GOOGLE_API_KEY, an API key that crux needs.
 	"secrets": { "required": ["GOOGLE_SERVICE_ACCOUNT_KEY", "ALLOWED_GITHUB_LOGIN"] },
 	// No id: wrangler creates the namespace on the first deploy, and later
 	// deploys keep the one the Worker already has.

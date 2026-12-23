@@ -2,9 +2,11 @@
 // A stand-in for gcloud in test/setup.test.mjs, first on PATH. Every call is
 // appended to FAKE_GCLOUD_LOG as a JSON array of its arguments; what exists
 // is read from and written to FAKE_GCLOUD_STATE:
-//   { signedIn, projects: [id], enabled: { id: [api] }, accounts: [email], keyPolicy }
+//   { signedIn, projects: [id], enabled: { id: [api] }, accounts: [email], keyPolicy, apiKeys: { id: [keyId] } }
 // A key it creates is a real RSA key, written over several lines the way
 // gcloud writes it, with KEY-MARKER in it so a test can look for any leak.
+// An API key's string is API-KEY-MARKER-…, and creating one prints it, as
+// gcloud's own result does.
 
 import { generateKeyPairSync } from 'node:crypto';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
@@ -16,6 +18,7 @@ const state = JSON.parse( readFileSync( process.env.FAKE_GCLOUD_STATE, 'utf8' ) 
 state.projects ??= [];
 state.enabled ??= {};
 state.accounts ??= [];
+state.apiKeys ??= {};
 const save = () => writeFileSync( process.env.FAKE_GCLOUD_STATE, JSON.stringify( state ) );
 const flag = ( name ) => args.find( ( a ) => a.startsWith( `--${ name }=` ) )?.split( '=' ).slice( 1 ).join( '=' );
 const fail = ( message ) => {
@@ -60,6 +63,21 @@ if ( is( '--version' ) ) {
 	const key = { type: 'service_account', project_id: flag( 'project' ), private_key_id: 'KEY-MARKER-0123456789', private_key: privateKey, client_email: email, token_uri: 'https://oauth2.googleapis.com/token' };
 	writeFileSync( args[ 4 ], JSON.stringify( key, null, 2 ) );
 	process.stderr.write( `created key of type [json] as [${ args[ 4 ] }] for [${ email }]\n` );
+} else if ( is( 'services', 'api-keys', 'describe' ) ) {
+	if ( ! ( state.apiKeys[ flag( 'project' ) ] ?? [] ).includes( args[ 3 ] ) ) {
+		fail( `NOT_FOUND: key ${ args[ 3 ] }` );
+	}
+	process.stdout.write( `projects/123/locations/global/keys/${ args[ 3 ] }\n` );
+} else if ( is( 'services', 'api-keys', 'create' ) ) {
+	const id = flag( 'project' );
+	state.apiKeys[ id ] = [ ...( state.apiKeys[ id ] ?? [] ), flag( 'key-id' ) ];
+	save();
+	process.stderr.write( `Operation [operations/akmf.p7-123] complete. Result: {"keyString":"API-KEY-MARKER-${ flag( 'key-id' ) }","name":"projects/123/locations/global/keys/${ flag( 'key-id' ) }"}\n` );
+} else if ( is( 'services', 'api-keys', 'get-key-string' ) ) {
+	if ( ! ( state.apiKeys[ flag( 'project' ) ] ?? [] ).includes( args[ 3 ] ) ) {
+		fail( `NOT_FOUND: key ${ args[ 3 ] }` );
+	}
+	process.stdout.write( `API-KEY-MARKER-${ args[ 3 ] }\n` );
 } else {
 	fail( `the fake does not know: ${ args.join( ' ' ) }` );
 }

@@ -23,6 +23,8 @@ This is the host with an entry file today. The README sets it up with the Deploy
   - **Before the first deploy:** `GOOGLE_SERVICE_ACCOUNT_KEY` (the key file's contents, on one line) and `ALLOWED_GITHUB_LOGIN` (the one GitHub login that may sign in; not secret, but set this way so the repo is the same for everyone). A deploy fails until both are set. The Deploy to Cloudflare button asks for them on its form; `.dev.vars.example` is where it reads them from.
   - **After it:** `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`, from a GitHub OAuth App that needs the Worker's address, so they cannot exist before the first deploy. Until they are set, nobody can sign in.
 
+  - **Optional:** `GOOGLE_API_KEY`, an API key, set only when `MODULES` has `crux` (which refuses to start without it). It is not in `.dev.vars.example`, so the deploy form does not ask everyone for it.
+
   Each one is set in the Cloudflare dashboard (Workers & Pages, the Worker, Settings, Variables and Secrets, type Secret; saving deploys it) or with `npx wrangler secret put <NAME>` from a clone. A setting that cannot work is named on the front page, the sign-in page and in the answer to a call, never with its value.
 - **The front page.** The Worker's own address says what the deployment still needs: a setting that cannot work, by name; then the steps for the GitHub OAuth App with the Worker's address filled in; then, when everything is set, the address to add to a client. The page is public, so it never shows a setting's value, who may sign in, the service account or what it can read. The `access` tool says that, after sign-in.
 - **Deploys.** Nothing is deployed from GitHub Actions, and no Cloudflare credential is stored in GitHub. The Deploy to Cloudflare button connects your copy of the repo to Workers Builds in your own Cloudflare account, which deploys each push to its `main`; or run `npx wrangler deploy` yourself from a clone.
@@ -66,8 +68,8 @@ What the README's steps made, in the order to take it down. Each is in your own 
 6. **The DNS record** the setup command printed: the TXT record whose value starts with `google-site-verification=` and that you added in step 1. Keep the one you added when you first verified the site yourself.
 7. **The service account's access to Google Analytics,** if `ga4` was on: Admin, Property access management, the service account's row, Remove access.
 8. **The service account's access to Search Console:** the property's Settings, Users and permissions, the service account's row. As a verified owner it is removed with Unverify, which Google allows once its record (6) is gone; added by hand as a user, with Remove access.
-9. **The Cloud project,** with the service account and its key: `gcloud projects delete <project-id>` in Cloud Shell (the setup command printed the id), or the [console's Manage resources page](https://console.cloud.google.com/cloud-resource-manager), the project, Delete. Google keeps a deleted project for 30 days before removing it for good.
-10. **Any copy of the key file** still on your computer or in Cloud Shell (`rm sitesignals-key.json`).
+9. **The Cloud project,** with the service account, its key and the API key if one was made: `gcloud projects delete <project-id>` in Cloud Shell (the setup command printed the id), or the [console's Manage resources page](https://console.cloud.google.com/cloud-resource-manager), the project, Delete. Google keeps a deleted project for 30 days before removing it for good.
+10. **Any copy of the key files** still on your computer or in Cloud Shell (`rm sitesignals-key.json sitesignals-api-key.txt`).
 
 ## Other hosts
 

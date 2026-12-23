@@ -271,7 +271,7 @@ describe( 'the MCP endpoint', () => {
 		const { access_token: token } = await tokens();
 		const res = await mcp( 'tools/list', {}, token, { ...testEnv, MODULES: 'search-console,merchant' } );
 		expect( res.status ).toBe( 500 );
-		expect( await res.json() ).toEqual( { error: 'server_error', error_description: 'MODULES: "merchant" is not a module of this version. It has: search-console, ga4.' } );
+		expect( await res.json() ).toEqual( { error: 'server_error', error_description: 'MODULES: "merchant" is not a module of this version. It has: search-console, ga4, crux.' } );
 		expect( logs.find( ( l ) => l.event === 'error' ) ).toMatchObject( { error: expect.stringContaining( 'MODULES' ) as string } );
 	} );
 
@@ -433,6 +433,15 @@ describe( 'the front page', () => {
 		// Not offered as ready while nobody can sign in.
 		expect( text ).not.toContain( `${ ORIGIN }/mcp` );
 		withoutPrivate( text );
+	} );
+
+	it( 'names GOOGLE_API_KEY when MODULES has crux and the key is not set', async () => {
+		const { text } = await front( { ...testEnv, MODULES: 'search-console,crux' } );
+		expect( text ).toContain( 'This sitesignals server is not set up yet' );
+		expect( text ).toContain( 'MODULES has crux, which needs GOOGLE_API_KEY' );
+		const set = await front( { ...testEnv, MODULES: 'search-console,crux', GOOGLE_API_KEY: 'MADE-UP-API-KEY-MARKER' } );
+		expect( set.text ).not.toContain( 'not set up yet' );
+		expect( set.text ).not.toContain( 'API-KEY-MARKER' );
 	} );
 
 	it( 'names a key that cannot work, and shows nothing of it', async () => {

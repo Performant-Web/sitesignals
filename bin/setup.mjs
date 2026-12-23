@@ -27,7 +27,13 @@ import { added, target, verifier, where } from './lib/verify.mjs';
 export const APIS = {
 	'search-console': [ 'searchconsole.googleapis.com', 'siteverification.googleapis.com' ],
 	ga4: [ 'analyticsdata.googleapis.com', 'analyticsadmin.googleapis.com' ],
+	crux: [ 'chromeuxreport.googleapis.com', 'apikeys.googleapis.com' ],
 };
+
+// The modules that use the API key, and the APIs the key is restricted to.
+const KEYED = [ 'crux' ];
+const KEY_TARGETS = [ 'chromeuxreport.googleapis.com', 'pagespeedonline.googleapis.com' ];
+const API_KEY_FILE = 'sitesignals-api-key.txt';
 
 const ACCOUNT = 'sitesignals';
 const POLL_SECONDS = 15;
@@ -50,6 +56,7 @@ Usage: sitesignals setup [options]
                         (default: the one in the key file, or a new sitesignals-xxxxxx)
   --modules <a,b>       which modules' APIs to enable (default search-console; known: ${ Object.keys( APIS ).join( ', ' ) })
   --key-out <path>      where the key file goes (default ./sitesignals-key.json)
+                        (with crux, the API key goes beside it, in ${ API_KEY_FILE })
   --wait <seconds>      how long to keep trying the verification (default 300; 0 tries once)
   --dry-run             print each gcloud command and run none
   --help
@@ -288,6 +295,33 @@ async function core() {
 }
 
 // The key, from this machine to the person, without showing it.
+// The API key, for crux: made once, with a fixed id so a second run finds it,
+// restricted to the two APIs that take it. Its string is in what gcloud
+// answers, so neither command's output is shown; the string goes to a file.
+async function apiKeyFile( o, id ) {
+	const path = join( dirname( o.keyOut ), API_KEY_FILE );
+	const kept = await readFile( path, 'utf8' ).then( ( text ) => text.trim(), () => '' );
+	if ( kept ) {
+		say( `API key: kept ${ path }.` );
+		return path;
+	}
+	const project = `--project=${ id }`;
+	if ( ( await gcloud( [ 'services', 'api-keys', 'describe', ACCOUNT, project, '--format=value(name)' ] ) ).code !== 0 ) {
+		const made = await gcloud( [ 'services', 'api-keys', 'create', `--key-id=${ ACCOUNT }`, `--display-name=${ ACCOUNT }`, ...KEY_TARGETS.map( ( api ) => `--api-target=service=${ api }` ), project ] );
+		if ( made.code !== 0 ) {
+			throw new Stop( 'could not create the API key: gcloud services api-keys create failed. Run it again in a minute: the API Keys API may still be turning on.' );
+		}
+	}
+	const key = await gcloud( [ 'services', 'api-keys', 'get-key-string', ACCOUNT, project, '--format=value(keyString)' ] );
+	if ( key.code !== 0 || ! key.out ) {
+		throw new Stop( 'could not read the API key\'s string: gcloud services api-keys get-key-string failed.' );
+	}
+	await writeFile( path, `${ key.out }\n`, { mode: 0o600 } );
+	await chmod( path, 0o600 );
+	say( `API key: written to ${ path }, readable only by you, restricted to the Chrome UX Report and PageSpeed Insights APIs. It goes in the setting GOOGLE_API_KEY.` );
+	return path;
+}
+
 async function handOver( path ) {
 	if ( process.env.CLOUD_SHELL === 'true' ) {
 		say( `\nDownloading ${ basename( path ) } through your browser (cloudshell download)…` );
@@ -329,7 +363,8 @@ async function run( o ) {
 		account: [ 'iam', 'service-accounts', 'create', ACCOUNT, `--display-name=${ ACCOUNT }`, `--project=${ id }` ],
 	};
 	if ( dry ) {
-		for ( const args of [ steps.project, steps.apis( apis ), steps.account, [ 'iam', 'service-accounts', 'keys', 'create', '<a temporary file beside the key>', `--iam-account=${ email }`, `--project=${ id }` ] ] ) {
+		const keyed = o.modules.some( ( m ) => KEYED.includes( m ) ) ? [ [ 'services', 'api-keys', 'create', `--key-id=${ ACCOUNT }`, `--display-name=${ ACCOUNT }`, ...KEY_TARGETS.map( ( api ) => `--api-target=service=${ api }` ), `--project=${ id }` ] ] : [];
+		for ( const args of [ steps.project, steps.apis( apis ), steps.account, [ 'iam', 'service-accounts', 'keys', 'create', '<a temporary file beside the key>', `--iam-account=${ email }`, `--project=${ id }` ], ...keyed ] ) {
 			say( `  ${ shown( args ) }` );
 		}
 		say( `\nThen the key is written to ${ o.keyOut } as one line, readable only by you.${ o.domain || o.url ? ` Then the service account verifies ${ o.domain ?? o.url } through the Site Verification API and adds it to its Search Console list.` : '' }` );
@@ -366,12 +401,16 @@ async function run( o ) {
 		// gcloud's sign-in does not carry, so this step is theirs.
 		say( `\nGoogle Analytics access: in Google Analytics, open Admin, then Property access management, then Add users, and add ${ email } with the role Viewer, for each GA4 property it should read (${ GA4_ADD_USER }). Then deploy with ga4 in MODULES (search-console,ga4).` );
 	}
+	const apiKey = o.modules.some( ( m ) => KEYED.includes( m ) ) ? await apiKeyFile( o, id ) : undefined;
 	await handOver( o.keyOut );
+	if ( apiKey ) {
+		await handOver( apiKey );
+	}
 
 	say( `\n${ access === 2 ? 'Nearly done' : 'Done' }:
   project          ${ id }
   service account  ${ email }
-  key file         ${ o.keyOut }
+  key file         ${ o.keyOut }${ apiKey ? `\n  API key          ${ apiKey } (the setting GOOGLE_API_KEY)` : '' }
 Next: deploy with the Deploy to Cloudflare button and paste the key when it asks: ${ DEPLOY }
 To undo all of it: gcloud projects delete ${ id }` );
 	return access;

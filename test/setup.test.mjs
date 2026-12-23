@@ -199,6 +199,40 @@ describe( 'bin/setup.mjs', () => {
 		expect( result.stdout ).toContain( 'https://support.google.com/analytics/answer/9305788' );
 	} );
 
+	it( 'with crux, makes an API key restricted to the two APIs and writes it, readable only by its owner, never shown', () => {
+		const result = run( [ '--project', ID, '--key-out', keyOut, '--modules', 'search-console,crux' ] );
+		expect( result.status, said( result ) ).toBe( 0 );
+		expect( calls().find( ( c ) => c[ 1 ] === 'enable' ) ).toEqual( [ 'services', 'enable', ...APIS, 'chromeuxreport.googleapis.com', 'apikeys.googleapis.com', `--project=${ ID }` ] );
+		expect( calls().find( ( c ) => c[ 1 ] === 'api-keys' && c[ 2 ] === 'create' ) ).toEqual( [ 'services', 'api-keys', 'create', '--key-id=sitesignals', '--display-name=sitesignals', '--api-target=service=chromeuxreport.googleapis.com', '--api-target=service=pagespeedonline.googleapis.com', `--project=${ ID }` ] );
+		const path = join( dirname( keyOut ), 'sitesignals-api-key.txt' );
+		expect( readFileSync( path, 'utf8' ) ).toBe( 'API-KEY-MARKER-sitesignals\n' );
+		expect( statSync( path ).mode & 0o777 ).toBe( 0o600 );
+		expect( result.stdout ).toContain( `API key          ${ path } (the setting GOOGLE_API_KEY)` );
+		// gcloud's create prints the key string: none of it reaches the person's screen.
+		expect( said( result ) ).not.toContain( 'API-KEY-MARKER' );
+	} );
+
+	it( 'with crux, keeps an API key file it finds, and reads a key Google already has without making another', () => {
+		run( [ '--project', ID, '--key-out', keyOut, '--modules', 'crux' ] );
+		writeFileSync( join( dir, 'gcloud.log' ), '' );
+		const again = run( [ '--project', ID, '--key-out', keyOut, '--modules', 'crux' ] );
+		expect( again.status, said( again ) ).toBe( 0 );
+		expect( again.stdout ).toContain( 'API key: kept' );
+		expect( calls().filter( ( c ) => c[ 1 ] === 'api-keys' ) ).toEqual( [] );
+		rmSync( join( dirname( keyOut ), 'sitesignals-api-key.txt' ) );
+		const lost = run( [ '--project', ID, '--key-out', keyOut, '--modules', 'crux' ] );
+		expect( lost.status, said( lost ) ).toBe( 0 );
+		expect( calls().filter( ( c ) => c[ 1 ] === 'api-keys' ).map( ( c ) => c[ 2 ] ) ).toEqual( [ 'describe', 'get-key-string' ] );
+		expect( readFileSync( join( dirname( keyOut ), 'sitesignals-api-key.txt' ), 'utf8' ) ).toBe( 'API-KEY-MARKER-sitesignals\n' );
+	} );
+
+	it( 'shows the API key command in a dry run with crux', () => {
+		const result = run( [ '--project', ID, '--key-out', keyOut, '--modules', 'crux', '--dry-run' ] );
+		expect( result.status, said( result ) ).toBe( 0 );
+		expect( result.stdout ).toContain( `gcloud services api-keys create --key-id=sitesignals --display-name=sitesignals --api-target=service=chromeuxreport.googleapis.com --api-target=service=pagespeedonline.googleapis.com --project=${ ID }` );
+		expect( calls() ).toEqual( [] );
+	} );
+
 	it( 'with ga4 alone, turns on only its APIs and says nothing of Search Console', () => {
 		const result = run( [ '--project', ID, '--key-out', keyOut, '--modules', 'ga4' ] );
 		expect( result.status, said( result ) ).toBe( 0 );

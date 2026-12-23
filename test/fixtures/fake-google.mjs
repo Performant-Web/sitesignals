@@ -35,6 +35,13 @@ globalThis.fetch = async ( input, init = {} ) => {
 	if ( method === 'POST' && url.startsWith( 'https://analyticsdata.googleapis.com/v1beta/properties/123456:runReport' ) ) {
 		return json( { dimensionHeaders: [ { name: 'country' } ], metricHeaders: [ { name: 'sessions', type: 'TYPE_INTEGER' } ], rows: [ { dimensionValues: [ { value: 'Canada' } ], metricValues: [ { value: '42' } ] } ], rowCount: 1, asked: JSON.parse( init.body ) } );
 	}
+	if ( method === 'POST' && url === 'https://chromeuxreport.googleapis.com/v1/records:queryRecord' ) {
+		// As Google does: no key in the header, no answer.
+		const key = init.headers?.[ 'X-Goog-Api-Key' ];
+		return key
+			? json( { record: { key: JSON.parse( init.body ), metrics: { largest_contentful_paint: { percentiles: { p75: 1890 } } } } } )
+			: json( { error: { code: 403, message: 'Permission denied on the service.', status: 'PERMISSION_DENIED' } }, 403 );
+	}
 	if ( url.endsWith( '/searchAnalytics/query' ) ) {
 		const body = JSON.parse( init.body );
 		return json( { rows: [ { keys: [ 'wp cron' ], clicks: 1, impressions: 9, ctr: 0.11, position: 4 } ], asked: body } );

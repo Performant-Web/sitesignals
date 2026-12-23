@@ -18,6 +18,8 @@ export interface Tool {
 export interface ModuleDeps {
 	credential: Credential;
 	allowWrites: boolean;
+	// GOOGLE_API_KEY: for the APIs that take a key and no sign-in. Optional.
+	apiKey?: string;
 	fetcher?: Fetch;
 }
 

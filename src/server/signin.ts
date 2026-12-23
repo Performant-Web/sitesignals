@@ -28,13 +28,15 @@ export interface AuthEnv {
 	GITHUB_CLIENT_ID?: string;
 	GITHUB_CLIENT_SECRET?: string;
 	GOOGLE_SERVICE_ACCOUNT_KEY: string;
+	// The one optional extra: an API key, for crux.
+	GOOGLE_API_KEY?: string;
 	MODULES?: string;
 	ALLOW_WRITES?: string;
 }
 
 // The deployment's settings, as the core takes them.
-export const settings = ( env: Pick<AuthEnv, 'GOOGLE_SERVICE_ACCOUNT_KEY' | 'MODULES' | 'ALLOW_WRITES'> ): Config => (
-	{ serviceAccountKey: env.GOOGLE_SERVICE_ACCOUNT_KEY, modules: env.MODULES, allowWrites: env.ALLOW_WRITES }
+export const settings = ( env: Pick<AuthEnv, 'GOOGLE_SERVICE_ACCOUNT_KEY' | 'GOOGLE_API_KEY' | 'MODULES' | 'ALLOW_WRITES'> ): Config => (
+	{ serviceAccountKey: env.GOOGLE_SERVICE_ACCOUNT_KEY, modules: env.MODULES, allowWrites: env.ALLOW_WRITES, apiKey: env.GOOGLE_API_KEY }
 );
 
 // A setting that cannot work (the key, the modules) or is not there yet

@@ -114,24 +114,26 @@ export function withFields( url: string, fields?: string ): string {
 	return fields === undefined ? url : `${ url }${ url.includes( '?' ) ? '&' : '?' }fields=${ encodeURIComponent( fields ) }`;
 }
 
-export interface GoogleApi {
-	// The credential's email, for messages that tell someone what to add where.
-	email: string;
+export interface Caller {
 	// The HTTP status of the last answer, for the call log. 0 before any call.
 	lastStatus: number;
 	call( method: string, url: string, what: string, body?: unknown ): Promise<unknown>;
 }
 
-// One signed-in caller for one scope. `what` names the API method in errors.
-export function googleApi( { credential, scope, fetcher = fetch }: { credential: Credential; scope: string; fetcher?: Fetch } ): GoogleApi {
-	const api: GoogleApi = {
-		email: credential.email,
+export interface GoogleApi extends Caller {
+	// The credential's email, for messages that tell someone what to add where.
+	email: string;
+}
+
+// One call, with the headers that say who is calling. `what` names the API
+// method in errors.
+function caller( fetcher: Fetch, who: () => Promise<Record<string, string>> ): Caller {
+	const api: Caller = {
 		lastStatus: 0,
 		async call( method, url, what, body ) {
-			const token = await credential.token( scope );
 			const res = await fetcher( url, {
 				method,
-				headers: { Authorization: `Bearer ${ token }`, ...( body === undefined ? {} : { 'Content-Type': 'application/json' } ) },
+				headers: { ...( await who() ), ...( body === undefined ? {} : { 'Content-Type': 'application/json' } ) },
 				...( body === undefined ? {} : { body: JSON.stringify( body ) } ),
 			} );
 			api.lastStatus = res.status;
@@ -144,4 +146,21 @@ export function googleApi( { credential, scope, fetcher = fetch }: { credential:
 		},
 	};
 	return api;
+}
+
+// One signed-in caller for one scope.
+export function googleApi( { credential, scope, fetcher = fetch }: { credential: Credential; scope: string; fetcher?: Fetch } ): GoogleApi {
+	const api = caller( fetcher, async () => ( { Authorization: `Bearer ${ await credential.token( scope ) }` } ) ) as GoogleApi;
+	api.email = credential.email;
+	return api;
+}
+
+// A caller for the APIs that take an API key and no sign-in (CrUX,
+// PageSpeed). The key goes in the X-Goog-Api-Key header and never in the
+// URL, so it cannot end up in a log line or an error message. Without a key,
+// the call goes out with none.
+export function keyedApi( { apiKey, fetcher = fetch }: { apiKey?: string; fetcher?: Fetch } ): Caller {
+	const key = apiKey?.trim();
+	const headers: Record<string, string> = key ? { 'X-Goog-Api-Key': key } : {};
+	return caller( fetcher, () => Promise.resolve( headers ) );
 }
