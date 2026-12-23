@@ -1,6 +1,7 @@
 // sitesignals on Cloudflare Workers. Nothing here is specific to a person:
 // who may sign in and which Google service account is used are secrets of
-// each deployment. Setup: README.md, "Try it".
+// each deployment. Setup: README.md, "Get started" (the Deploy to Cloudflare
+// button asks for the two below); from a clone: docs/HOSTING.md.
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "sitesignals",

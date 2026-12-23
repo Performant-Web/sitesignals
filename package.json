@@ -2,7 +2,7 @@
   "name": "sitesignals",
   "version": "0.1.0",
   "private": true,
-  "description": "Every signal Google has about your site, in your AI agent. Search Console today. Hosted by you, runs anywhere, or npx sitesignals.",
+  "description": "Every signal Google has about your site, in your AI agent: an MCP server for Google Search Console, deployed to your own Cloudflare account or run locally over stdio.",
   "license": "MIT",
   "repository": {
     "type": "git",

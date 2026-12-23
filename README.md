@@ -2,25 +2,116 @@
 
 Every signal Google has about your site, in your AI agent.
 
-Search Console today; Google Analytics 4, CrUX and PageSpeed next; Merchant Center and Postmaster when someone needs them. One MCP server, hosted by you, that runs anywhere JavaScript runs.
+sitesignals is an MCP server that lets Claude, Claude Code, Cursor or any other AI client ask Google about your site: Search Console today, more of Google's tools next. You run it in your own free Cloudflare account with your own Google credentials, so your data goes from Google to your agent and through no one else's server, and it keeps running when your laptop is closed.
 
-> The local servers die when you close the terminal. The hosted ones hold your data. This one is yours and always on.
+| Module | What your agent can ask | Status |
+|---|---|---|
+| `search-console` | queries, pages, countries, devices, dates; index status of any URL; sitemaps | **on** |
+| `ga4` | sessions, users, conversions, landing pages, any Google Analytics 4 report | next |
+| `crux` | real-user Core Web Vitals for a URL or origin | planned |
+| `pagespeed` | Lighthouse scores and lab data for a URL | planned |
+| `postmaster` | your domain's email reputation and spam rate | after a trial |
 
-## Why another one
+## Get started (about 15 minutes, once)
 
-There is no official Search Console MCP server from Google, and the community ones come in two kinds. Local servers (`uvx` or `npx` on your laptop) stop when the terminal closes, so they don't work from claude.ai, your phone or a scheduled agent. Hosted services keep running but route your traffic data through someone else's server and someone else's Google app.
+Four steps: Google, Deploy, Sign-in, Connect. At the end, Claude can read your Search Console data through a server that is yours.
 
-sitesignals is the third option: deploy it once under your own account with your own credentials. Nothing passes through a third party. It is always on, it works from every client, and it costs nothing on the free tiers.
+### Before you start
 
-## Try it
+- **A site that is already a verified property in Search Console.** If it is not, [add a property](https://support.google.com/webmasters/answer/34592) and [verify it](https://support.google.com/webmasters/answer/9008080) first; this guide does not cover that.
+- **Access to the site's DNS**, to add one more TXT record (or to its pages, for a meta tag, if your property is a URL prefix).
+- **A Cloudflare account.** The [free plan](https://dash.cloudflare.com/sign-up) is enough.
+- **A GitHub account.** Cloudflare puts your copy of sitesignals there, and you sign in to your server with it.
 
-Local, for Claude Desktop, Claude Code, Cursor or Codex:
+### Step 1: Google (about 5 minutes)
 
-```
-npx sitesignals
-```
+This makes a Google Cloud project with a *service account*: a Google identity for your server, with an email ending in `iam.gserviceaccount.com` and a key file that lets it sign in. It then gives that account access to your property.
 
-It is not on npm yet. Until it is, the same program runs straight from this repo: `npx github:Performant-Web/sitesignals`. Your client starts it, with the key's path in its environment:
+1. Open [Cloud Shell](https://shell.cloud.google.com/?show=terminal), signed in with your Google account. It opens an editor; the terminal is the panel at the bottom. If it asks you to authorize, say yes.
+2. Paste this into the terminal, with your own domain in place of `example.com`, and press Enter:
+
+   ```
+   npx -y github:Performant-Web/sitesignals setup --domain example.com
+   ```
+
+   If your property in Search Console is a URL prefix (it shows as `https://example.com/`, not `example.com`), use `--url https://example.com/` instead.
+3. It creates the project, turns on two Google APIs, and creates the service account and its key. Each line it prints says what it did.
+4. It then prints a TXT record. Add it at your DNS host as a new record, next to the one you added when you verified the site; keep both. It checks every 15 seconds for five minutes. If DNS is slower than that, it stops with "Not verified yet": run the same command again later, and it picks up where it left off.
+5. Once Google sees the record, the service account is an owner of the property, and your browser downloads the key file, `sitesignals-key.json`.
+
+The key file is the one thing to keep safe: whoever has it can read your Search Console data. It goes into one place only, Cloudflare's form in step 2. Do not email it or paste it into a chat.
+
+Why the service account becomes an **owner**: adding it as a user in Search Console (Settings, Users and permissions) fails for a new service account with "email not found", a Google-side problem seen since April 2026. Verifying the site as the service account avoids it. sitesignals itself only reads, except submitting a sitemap, which asks each time.
+
+<details>
+<summary>The same on your own computer, with gcloud</summary>
+
+Install the [Google Cloud CLI](https://cloud.google.com/sdk/docs/install) and [Node.js](https://nodejs.org/) 22 or newer, run `gcloud auth login`, then the same command as above. The key is written to `sitesignals-key.json` in the folder you ran it from, readable only by you, and the command prints the line that copies it without showing it (`pbcopy < sitesignals-key.json` on a Mac). `--help` lists the options, and `--dry-run` prints every `gcloud` command without running any.
+
+On Windows, use Cloud Shell, or the command inside [WSL](https://learn.microsoft.com/windows/wsl/install).
+
+</details>
+
+<details>
+<summary>Without a terminal, in the Google Cloud console</summary>
+
+1. [Create a project](https://console.cloud.google.com/projectcreate), named for example `sitesignals`.
+2. [Enable the Search Console API](https://console.cloud.google.com/flows/enableapi?apiid=searchconsole.googleapis.com) in it.
+3. [Create a service account](https://console.cloud.google.com/iam-admin/serviceaccounts/create) in it. It needs no role: skip the optional steps.
+4. Open the service account, then Keys, Add key, Create new key, JSON. The key file downloads.
+5. In [Search Console](https://search.google.com/search-console), open your property, then Settings, Users and permissions, Add user. Add the service account's email with the permission **Restricted**.
+
+If step 5 answers "email not found", that is the Google-side problem above. It sometimes clears after some hours; otherwise, the command in Cloud Shell is the way around it.
+
+</details>
+
+### Step 2: Deploy (about 5 minutes)
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Performant-Web/sitesignals)
+
+The button signs you in to Cloudflare, asks to connect your GitHub account, copies sitesignals into a new repository there, and builds and deploys it from that copy. On its form, three things are yours to fill in:
+
+- **The project name.** `sitesignals` is fine. Change it if you already have a Worker with that name. It becomes your server's address: `https://sitesignals.<your-subdomain>.workers.dev`.
+- **`GOOGLE_SERVICE_ACCOUNT_KEY`**: everything in `sitesignals-key.json`. Open the file in a text editor (TextEdit, Notepad), select all, copy, and paste. It is one long line that starts with `{` and ends with `}`. On a Mac, `pbcopy < ~/Downloads/sitesignals-key.json` in Terminal copies it without showing it.
+- **`ALLOWED_GITHUB_LOGIN`**: your GitHub username, as in `github.com/octocat`. It is the one account that can sign in to your server.
+
+Leave everything else as it is, and leave **Protect with Cloudflare Access** off: it puts a Cloudflare login in front of the server, and no AI client can get past it.
+
+Then create and deploy. The first build takes a minute or two. When it is done, delete `sitesignals-key.json` from your Downloads folder, and in Cloud Shell run `rm sitesignals-key.json`; the key now lives in Cloudflare. If you need a key again, running step 1's command again makes a new one.
+
+### Step 3: Sign-in (about 5 minutes)
+
+Open your server's address. Cloudflare shows it when the deploy finishes; later, it is under [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages), your Worker, and ends in `workers.dev`.
+
+The page says **One step left: the sign-in** and walks you through it, with your address already filled in:
+
+1. Create a GitHub OAuth App at [github.com/settings/applications/new](https://github.com/settings/applications/new), with the three values the page gives.
+2. Copy its Client ID, then generate a client secret and copy that too (GitHub shows it once).
+3. In Cloudflare, under your Worker's Settings, Variables and Secrets, add both as type **Secret**: `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
+4. Reload the page. It now says **This sitesignals server is ready** and shows the address to connect: your server's address followed by `/mcp`.
+
+The OAuth App asks GitHub for no permission; when you sign in, GitHub's screen says "Public data only". Your server learns your username, and lets in only the one you named in step 2.
+
+### Step 4: Connect
+
+- **Claude** (claude.ai and the desktop app; the phone apps then have it too): Settings, Connectors, Add custom connector. Paste `https://<your-worker>/mcp` and type a name, such as `sitesignals`. Claude opens your server's sign-in page: allow it, then continue with GitHub.
+- **Claude Code:** `claude mcp add --transport http sitesignals https://<your-worker>/mcp`, then `/mcp` inside Claude Code to sign in.
+
+Then ask: **"call access"**. It lists the Search Console properties your server can read. Where it can read nothing, it says what to add, and where.
+
+### If something goes wrong
+
+- **The setup command stops with "Not verified yet".** Google cannot see the TXT record yet. DNS can take from a few minutes to an hour; run the same command again.
+- **It says Google refused to create a key because of an organisation policy.** A Google Workspace organisation can forbid service account keys. Its admin can allow them for this project ([Google's page on the policy](https://cloud.google.com/resource-manager/docs/organization-policy/restricting-service-accounts)), or use a personal Google account for the project.
+- **Search Console says "Failed to add user: email not found".** Only on the route without a terminal; the setup command avoids it (see step 1).
+- **You cannot find your server's address.** [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages), then your Worker. The address ends in `workers.dev`.
+- **The page says "This sitesignals server is not set up yet".** It names the setting that cannot work, never its value. Fix it in Cloudflare under the Worker's Settings, Variables and Secrets, and reload.
+- **The sign-in finishes in a different browser.** A client's own window can hand the GitHub step to your default browser. That browser then shows what you are approving and asks you to finish: press the button, then go back to the client.
+- **The connector is there but finds no data.** Ask it to "call access": it names what is missing.
+
+## Run it locally instead
+
+For a client on your own computer (Claude Desktop, Claude Code, Cursor, Codex) with nothing hosted: do step 1 [on your own computer](#step-1-google-about-5-minutes), keep the key file somewhere safe, and add this to your client's MCP settings with the key file's path:
 
 ```json
 {
@@ -28,68 +119,27 @@ It is not on npm yet. Until it is, the same program runs straight from this repo
     "sitesignals": {
       "command": "npx",
       "args": ["-y", "github:Performant-Web/sitesignals"],
-      "env": { "GOOGLE_SERVICE_ACCOUNT_KEY": "/path/to/service-account-key.json" }
+      "env": { "GOOGLE_SERVICE_ACCOUNT_KEY": "/path/to/sitesignals-key.json" }
     }
   }
 }
 ```
 
-Hosted, on Cloudflare Workers (free tier is plenty):
-
-```
-git clone https://github.com/Performant-Web/sitesignals
-cd sitesignals && npm ci
-npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_KEY < path/to/key.json   # from the file, not pasted
-npx wrangler secret put ALLOWED_GITHUB_LOGIN         # your GitHub login
-npx wrangler deploy
-```
-
-Then open the Worker's address. Its page gives the last step, the sign-in, with the exact values to use; once that is done it shows the address to paste into your client as a remote MCP server.
-
-The hosted steps in full (about 15 minutes, once). Nothing secret goes into the repo or a chat: each value goes into your own terminal.
-
-1. **Google.** Do [Setup in Google](#setup-in-google-five-minutes-once) below. You end with a JSON key file and the service account added to each property.
-2. **The two secrets.** `npx wrangler login`, then the two `secret put` lines above. The first one offers to create the Worker: say yes. The key is read from its file (`< path/to/key.json`): the prompt takes one line, so a pasted key file is cut to its first line, `{`. `ALLOWED_GITHUB_LOGIN` is the one GitHub login that may sign in. It is not secret; it is set this way so the repo is the same for everyone, and a deploy fails until someone is named.
-3. **Deploy.** `npx wrangler deploy`. It prints the Worker's address, `https://sitesignals.<your-subdomain>.workers.dev`. The first deploy creates the KV namespace that holds sign-ins; later deploys keep it.
-4. **Sign-in.** Open the Worker's address. Nobody can sign in yet, and the page says what is left: a GitHub OAuth App of your own. It gives the three values for GitHub's form with your Worker's address already in them. Create the app, generate a client secret, and set the two values it names (`npx wrangler secret put GITHUB_CLIENT_ID`, then `GITHUB_CLIENT_SECRET`; one line each, pasted). The app asks GitHub for no permission.
-5. **Reload the page.** It now shows the address to add, your Worker's address followed by `/mcp`.
-6. **Add it to your client.** In Claude: Settings → Connectors → Add custom connector, with your Worker's address followed by `/mcp`. In Claude Code: `claude mcp add --transport http sitesignals https://<your-worker>/mcp`. The client opens the sign-in page; continue with GitHub. If GitHub answers in another browser than the one the sign-in started in (an app's own window, then your default browser), that browser shows what you approved and asks you to finish. If a setting is wrong, the sign-in page says which.
-7. **Check it.** Ask "what can sitesignals read?" It should call `access` and list your properties. Then delete the JSON key file from your computer, or store it somewhere safe.
-
-Sign-in is built for Claude (claude.ai, the apps, Claude Code) and for clients on your own computer. Turning it off, the logs and other hosts are in [docs/HOSTING.md](docs/HOSTING.md).
-
-## Setup in Google (five minutes, once)
-
-1. Create a service account in a Google Cloud project and download its JSON key.
-2. Enable the APIs you will use (Search Console API now; Analytics Data API, Chrome UX Report API and PageSpeed Insights API when you turn those modules on).
-3. Add the service account's email (it ends in `iam.gserviceaccount.com`) as a user on each Search Console property (Settings → Users and permissions, permission **Restricted**) and each GA4 property.
-
-   **If Search Console answers "Failed to add user: email not found":** a Google-side bug with new service accounts (seen since April 2026; it sometimes clears after some hours). Skip "Add user" and let the account verify the site itself:
-
-   ```
-   node bin/verify.mjs --key ~/Downloads/service-account-key.json --domain example.com
-   ```
-
-   It prints a DNS TXT record; add it at your DNS host, wait a few minutes, run the same command again, and the account becomes a verified owner of the domain property (`--url https://example.com/` gives a meta tag for a URL-prefix property instead). Enable the **Site Verification API** in the Cloud project first. Owner is more than Restricted, but the key never leaves your deployment and the server is read-only unless `ALLOW_WRITES=true`.
-
-The key is the only Google credential. It never leaves your deployment. One deployment reads every property the service account has been added to, and refuses any other.
+It needs Node.js 22 or newer. sitesignals is not on npm yet, so the program runs straight from this repo; it becomes `npx sitesignals` once it is published. Your client starts it, and it stops when the client does.
 
 ## Modules
 
-Enable with `MODULES=search-console,ga4,crux` (default: `search-console`).
+`MODULES` says which are on: `search-console` by default. It is in your copy's `wrangler.jsonc`, or in the `env` above for the local program, for example `search-console,ga4`. Each module reads with the same service account, which needs that product's APIs turned on in its Cloud project and its email added in that product.
 
-| Module | What your agent can ask | Status |
-|---|---|---|
-| `search-console` | queries, pages, countries, devices, dates; index status of any URL; sitemaps (list, submit) | v1 |
-| `ga4` | sessions, users, conversions, landing pages, any GA4 report | planned |
-| `crux` | real-user Core Web Vitals for a URL or origin | planned |
-| `pagespeed` | Lighthouse scores and field data for a URL | planned |
-| `merchant` | product status and disapprovals in Merchant Center (for shops) | when needed |
-| `postmaster` | domain email reputation and spam rate (for sites that send mail) | when needed |
+### search-console
 
-Every tool passes the API's own parameters through, so the agent decides at run time what it wants (dimensions, filters, date range, search type, fresh vs final data). A few conveniences sit on top: `compare_periods`, `page_history`, `top_movers`.
+Reads the Search Console properties the service account is an owner or user of, and refuses any other.
 
-The `search-console` tools. Every one but `sites` and `access` takes `siteUrl`, written as `sites` lists it:
+- **APIs:** Search Console API, and Site Verification API for the setup command. Step 1 turns both on.
+- **Access:** step 1 makes the service account an owner of the property. By hand: the property's Settings, Users and permissions, the service account's email as **Restricted**, which can read everything but cannot submit a sitemap.
+- **Google's reference:** [Search Console API](https://developers.google.com/webmaster-tools/v1/api_reference_index).
+
+Every tool but `sites` and `access` takes `siteUrl`, written as `sites` lists it:
 
 | Tool | What it does |
 |---|---|
@@ -105,13 +155,58 @@ The `search-console` tools. Every one but `sites` and `access` takes `siteUrl`, 
 | `site_info` | One property and the permission level on it |
 | `access` | What this deployment can read right now, per module, and the exact step (which email, on which page) where it can read nothing |
 
-The tools that are one API method (`search_analytics`, `inspect_url`, `sitemaps_list`, `sitemaps_get`, `site_info`) also take `fields`, Google's [partial response](https://developers.google.com/webmaster-tools/v1/how-tos/performance#partial): the agent names the parts of the answer it wants, for example `rows(keys,clicks)`, and only those come back.
+The tools that are one API method (`search_analytics`, `inspect_url`, `sitemaps_list`, `sitemaps_get`, `site_info`) take that method's own fields, and also `fields`, Google's [partial response](https://developers.google.com/webmaster-tools/v1/how-tos/performance#partial): the agent names the parts of the answer it wants, for example `rows(keys,clicks)`, and only those come back. `compare_periods`, `page_history` and `top_movers` are a few `search_analytics` calls joined.
 
 Values (a dimension, a search type, an operator, a scope) are sent exactly as given and are not checked against a list, so one Google adds later works without a new version; Google's own error says when one is wrong.
 
-What the API cannot do is in the tool descriptions, so the agent knows: about 16 months of data, rare queries withheld, hourly data for about the last ten days, about 2,000 URL inspections a day per property, and no "Request indexing" (that button exists only in Search Console itself). The AI Overviews and AI Mode figures (`scope: "generativeAi"`, from 2026-05-18) are clicks, impressions and CTR as one total per row: no position and no breakdown by query. No Google API gives per-query or per-citation data for AI features. Branded against non-branded starts 2026-02-21 and only for eligible top-level properties.
+**Limits,** also in the tool descriptions so the agent knows them: about 16 months of data, the newest two days usually incomplete, rare queries withheld, hourly data for about the last ten days, about 2,000 URL inspections a day per property, and no "Request indexing" (that button exists only in Search Console itself). The AI Overviews and AI Mode figures (`scope: "generativeAi"`, from 2026-05-18) are clicks, impressions and CTR as one total per row: no position and no breakdown by query. Branded against non-branded starts 2026-02-21, and only for eligible top-level properties.
 
-Not planned: Business Profile (needs a Google approval process), Ads (needs a developer token), the Indexing API (Google limits it to job-posting and live-event pages).
+### Optional extras
+
+None yet. `crux` will take an optional Google API key, and its section here will say where it goes.
+
+### Maybe later
+
+Only if the five modules leave a gap: Google Ads (it needs a developer token that Google approves), BigQuery exports of Search Console and Analytics data, and Merchant Center (useful only to shops).
+
+### Not possible
+
+- **Business Profile, YouTube and Gmail.** Their APIs act for a person's own Google account. A service account cannot be added to a Business Profile or a YouTube channel and has no mailbox, and Business Profile access also needs Google's approval of each project.
+- **The Indexing API.** Google limits it to pages with job postings or live-stream events.
+
+## What it cannot tell you
+
+- **Which AI answers cite you, per query.** No Google API gives per-query or per-citation data for AI Overviews or AI Mode; `search_analytics` with `scope: "generativeAi"` gives the totals.
+- **Live rankings.** Search Console's position is an average over the impressions it counted, two or more days behind. A rank tracker is a different kind of tool.
+- **Google Trends.** Not part of sitesignals.
+
+## Keeping it up to date
+
+The Deploy button made a new repository in your GitHub account: a copy with no link back to this one (not a fork), and Cloudflare deploys it again on every push to its `main` branch. To bring in the newest version, in a terminal with `git`:
+
+```
+git clone https://github.com/<you>/<your-copy>
+cd <your-copy>
+git remote add upstream https://github.com/Performant-Web/sitesignals
+git fetch upstream
+git rm -r -q .
+git checkout upstream/main -- .
+git diff HEAD -- wrangler.jsonc
+```
+
+That replaces every file with this repo's newest. The last line shows what changed in `wrangler.jsonc`, the settings file, and two of its lines are yours: when Cloudflare made your copy, it wrote your Worker's `"name"` and the `"id"` in `kv_namespaces` there. They show with a `-` in front. Put both back in `wrangler.jsonc` as they were, keep the other changes, then:
+
+```
+git add -A
+git commit -m "sitesignals: the newest version"
+git push
+```
+
+Cloudflare builds and deploys it. If you changed anything else in your copy yourself, `git diff HEAD` before committing shows it, so you can put it back too.
+
+## Turning it off and removing it
+
+[docs/HOSTING.md](docs/HOSTING.md#turn-it-off) has how to sign everyone out and cut the server off from Google, and [the list of everything the steps above made](docs/HOSTING.md#remove-everything), in the order to remove it. It also has what runs where, the logs, and [deploying from a clone](docs/HOSTING.md#deploy-from-a-clone) with `wrangler` instead of the button.
 
 ## How it is built
 
