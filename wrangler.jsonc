@@ -21,13 +21,18 @@
 		// something at Google asks for confirm: true each time.
 		"ALLOW_WRITES": "false"
 	},
-	// A deploy fails until all four are set (`npx wrangler secret put <NAME>`):
+	// A deploy fails until these two are set (`npx wrangler secret put <NAME>`):
 	//   GOOGLE_SERVICE_ACCOUNT_KEY   the service account's JSON key file
-	//   GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET   the GitHub OAuth App for sign-in
 	//   ALLOWED_GITHUB_LOGIN         the one GitHub login that may sign in
 	// The login is not secret; it is set this way so that this file is the
 	// same for everyone and a deployment cannot go live with nobody named.
-	"secrets": { "required": ["GOOGLE_SERVICE_ACCOUNT_KEY", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "ALLOWED_GITHUB_LOGIN"] },
+	//
+	// Two more are set after the first deploy, because they come from a
+	// GitHub OAuth App that needs this Worker's address:
+	//   GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET
+	// Until they are, nobody can sign in, and the Worker's front page gives
+	// the steps with its own address filled in.
+	"secrets": { "required": ["GOOGLE_SERVICE_ACCOUNT_KEY", "ALLOWED_GITHUB_LOGIN"] },
 	// No id: wrangler creates the namespace on the first deploy, and later
 	// deploys keep the one the Worker already has.
 	"kv_namespaces": [{ "binding": "OAUTH_KV" }]
