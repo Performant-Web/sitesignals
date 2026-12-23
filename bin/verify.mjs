@@ -15,9 +15,7 @@
 
 import { readFile } from 'node:fs/promises';
 import process from 'node:process';
-
-const SCOPE = 'https://www.googleapis.com/auth/siteverification';
-const BASE = 'https://www.googleapis.com/siteVerification/v1';
+import { added, target, verifier, where } from './lib/verify.mjs';
 
 function stop( message ) {
 	process.stderr.write( `sitesignals verify: ${ message }\n` );
@@ -51,10 +49,7 @@ const { key, domain, url } = args();
 if ( ! key || ( ! domain && ! url ) ) {
 	stop( 'usage: node bin/verify.mjs --key <service-account.json> (--domain example.com | --url https://example.com/)' );
 }
-const site = domain
-	? { identifier: domain, type: 'INET_DOMAIN' }
-	: { identifier: url, type: 'SITE' };
-const method = domain ? 'DNS_TXT' : 'META';
+const t = target( { domain, url } );
 
 const { googleApi, serviceAccount } = await loadCore();
 let credential;
@@ -63,22 +58,15 @@ try {
 } catch ( error ) {
 	stop( error.code === 'ENOENT' ? `no key file at ${ key }` : error.message );
 }
-const api = googleApi( { credential, scope: SCOPE } );
+const v = verifier( { credential, googleApi } );
 
-const token = await api.call( 'POST', `${ BASE }/token`, 'siteVerification.getToken', { site, verificationMethod: method } );
-process.stdout.write( domain
-	? `Add this TXT record at the DNS host for ${ domain } (name: @ or the bare domain):\n\n  ${ token.token }\n\n`
-	: `Add this tag inside <head> on ${ url }:\n\n  ${ token.token }\n\n` );
+process.stdout.write( where( t, await v.token( t ) ) );
 
 try {
-	const done = await api.call( 'POST', `${ BASE }/webResource?verificationMethod=${ method }`, 'siteVerification.insert', { site } );
-	process.stdout.write( `Verified: ${ api.email } is now an owner of ${ done.site?.identifier ?? site.identifier }.\n` );
-	// Owning a site and having it in the account's Search Console list are two
-	// different things: sites.add puts it in the list that sites.list returns.
-	const siteUrl = domain ? `sc-domain:${ domain }` : url;
-	const console_ = googleApi( { credential, scope: 'https://www.googleapis.com/auth/webmasters' } );
-	await console_.call( 'PUT', `https://www.googleapis.com/webmasters/v3/sites/${ encodeURIComponent( siteUrl ) }`, 'sites.add' );
-	process.stdout.write( `Added ${ siteUrl } to the account's Search Console properties; the sites tool lists it within five minutes (its cache).\n` );
+	const owned = await v.verify( t );
+	process.stdout.write( `Verified: ${ v.email } is now an owner of ${ owned }.\n` );
+	await v.add( t );
+	process.stdout.write( added( t ) );
 } catch ( error ) {
 	process.stdout.write( `Not verified yet: ${ error.message }\nAdd the record, wait for DNS (a few minutes), then run the same command again.\n` );
 	process.exit( 2 );
