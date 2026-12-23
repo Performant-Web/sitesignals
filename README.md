@@ -94,7 +94,7 @@ The `search-console` tools. Every one but `sites` and `access` takes `siteUrl`, 
 | Tool | What it does |
 |---|---|
 | `sites` | The properties this deployment can read, and its permission on each |
-| `search_analytics` | Clicks, impressions, CTR and position by date, query, page, country, device or search appearance, with filters and paging |
+| `search_analytics` | Clicks, impressions, CTR and position by date, hour, query, page, country, device, search appearance or branded against non-branded; for web, image, video, news, Discover, Google News and multimodal (Lens, Circle to Search); overall or only from AI Overviews and AI Mode (`scope`); with filters, multi-value filter lists and paging |
 | `compare_periods` | Two periods side by side, with the change per row |
 | `page_history` | One page day by day, with its totals and top queries |
 | `top_movers` | The pages or queries that gained and lost the most |
@@ -107,7 +107,9 @@ The `search-console` tools. Every one but `sites` and `access` takes `siteUrl`, 
 
 The tools that are one API method (`search_analytics`, `inspect_url`, `sitemaps_list`, `sitemaps_get`, `site_info`) also take `fields`, Google's [partial response](https://developers.google.com/webmaster-tools/v1/how-tos/performance#partial): the agent names the parts of the answer it wants, for example `rows(keys,clicks)`, and only those come back.
 
-What the API cannot do is in the tool descriptions, so the agent knows: about 16 months of data, rare queries withheld, about 2,000 URL inspections a day per property, and no "Request indexing" (that button exists only in Search Console itself).
+Values (a dimension, a search type, an operator, a scope) are sent exactly as given and are not checked against a list, so one Google adds later works without a new version; Google's own error says when one is wrong.
+
+What the API cannot do is in the tool descriptions, so the agent knows: about 16 months of data, rare queries withheld, hourly data for about the last ten days, about 2,000 URL inspections a day per property, and no "Request indexing" (that button exists only in Search Console itself). The AI Overviews and AI Mode figures (`scope: "generativeAi"`, from 2026-05-18) are clicks, impressions and CTR as one total per row: no position and no breakdown by query. No Google API gives per-query or per-citation data for AI features. Branded against non-branded starts 2026-02-21 and only for eligible top-level properties.
 
 Not planned: Business Profile (needs a Google approval process), Ads (needs a developer token), the Indexing API (Google limits it to job-posting and live-event pages).
 
