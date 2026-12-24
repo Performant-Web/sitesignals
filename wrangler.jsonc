@@ -17,7 +17,7 @@
 
 	"vars": {
 		// MODULES is left out, which means every module that answers one of the
-		// README's questions: search-console, ga4, pagespeed, and crux once
+		// README's questions: search-console, ga4, postmaster, pagespeed, and crux once
 		// GOOGLE_API_KEY is set. To have fewer, name exactly the ones to keep:
 		//   "MODULES": "search-console,ga4",
 		// "true" switches on sitemaps_delete. Everything else that changes

@@ -99,3 +99,14 @@ export const ACCOUNT_SUMMARIES = [ {
 export const accountSummaries = (): Response => json( { accountSummaries: ACCOUNT_SUMMARIES } );
 // The route for accountSummaries.list alone.
 export const SUMMARIES_ROUTE = 'GET analyticsadmin.googleapis.com/v1beta/accountSummaries?';
+
+// What Postmaster Tools' domains.list answers in the tests: two sending
+// domains that can be read and one that is listed but not verified.
+export const POSTMASTER_DOMAINS = [
+	{ name: 'domains/example.com', permission: 'OWNER', verificationState: 'VERIFIED', createTime: '2026-12-01T00:00:00Z' },
+	{ name: 'domains/mail.example.org', permission: 'READER', verificationState: 'VERIFIED' },
+	{ name: 'domains/unverified.example', permission: 'OWNER', verificationState: 'UNVERIFIED' },
+];
+export const postmasterDomains = (): Response => json( { domains: POSTMASTER_DOMAINS } );
+// The route for domains.list alone.
+export const DOMAINS_ROUTE = 'GET gmailpostmastertools.googleapis.com/v2/domains?';

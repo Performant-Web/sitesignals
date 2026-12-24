@@ -21,7 +21,7 @@ const ID = 'sitesignals-test01';
 const EMAIL = `sitesignals@${ ID }.iam.gserviceaccount.com`;
 const APIS = [ 'searchconsole.googleapis.com', 'siteverification.googleapis.com' ];
 // With --modules left out: every module that answers a question.
-const DEFAULT_APIS = [ ...APIS, 'analyticsdata.googleapis.com', 'analyticsadmin.googleapis.com', 'chromeuxreport.googleapis.com', 'apikeys.googleapis.com', 'pagespeedonline.googleapis.com' ];
+const DEFAULT_APIS = [ ...APIS, 'analyticsdata.googleapis.com', 'analyticsadmin.googleapis.com', 'gmailpostmastertools.googleapis.com', 'chromeuxreport.googleapis.com', 'apikeys.googleapis.com', 'pagespeedonline.googleapis.com' ];
 
 let dir;
 let keyOut;
@@ -163,6 +163,8 @@ describe( 'bin/setup.mjs', () => {
 		[ [ '--domain', 'https://example.com/' ], /--domain: .* is not a domain name/ ],
 		[ [ '--url', 'https://example.com' ], /--url: .* ending in \// ],
 		[ [ '--domain', 'example.com', '--url', 'https://example.com/' ], /give one or the other/ ],
+		[ [ '--postmaster-domain', 'https://example.com/' ], /--postmaster-domain: .* is not a domain name/ ],
+		[ [ '--modules', 'search-console', '--postmaster-domain', 'example.com' ], /--postmaster-domain: it gives Postmaster Tools access, so --modules must include postmaster/ ],
 		[ [ '--wait', 'soon' ], /--wait: a whole number/ ],
 		[ [ '--frobnicate' ], /unknown option --frobnicate/ ],
 		[ [ '--project' ], /--project: needs a value/ ],
@@ -181,7 +183,7 @@ describe( 'bin/setup.mjs', () => {
 		expect( result.stdout ).toContain( 'Settings, Users and permissions, as a Restricted user' );
 		expect( result.stdout ).toContain( `Verified: ${ EMAIL } is now an owner of example.com.` );
 		expect( result.stdout ).toContain( 'Added sc-domain:example.com to the account\'s Search Console properties' );
-		expect( google().at( -1 ) ).toBe( 'PUT https://www.googleapis.com/webmasters/v3/sites/sc-domain%3Aexample.com' );
+		expect( google() ).toContain( 'PUT https://www.googleapis.com/webmasters/v3/sites/sc-domain%3Aexample.com' );
 		expect( said( result ) ).not.toContain( 'KEY-MARKER' );
 	} );
 
@@ -277,6 +279,57 @@ describe( 'bin/setup.mjs', () => {
 		expect( result.stdout ).toContain( 'Google Analytics access' );
 		const alone = run( [ '--project', ID, '--key-out', keyOut, '--modules', 'search-console' ] );
 		expect( alone.stdout ).not.toContain( 'Google Analytics access' );
+	} );
+
+	const PM = 'https://gmailpostmastertools.googleapis.com/v2';
+	const postmaster = () => google().filter( ( l ) => l.includes( 'gmailpostmastertools' ) );
+
+	it( 'with postmaster, turns on its API and says to give --postmaster-domain when there is no domain', () => {
+		const result = run( [ '--project', ID, '--key-out', keyOut, '--modules', 'postmaster' ] );
+		expect( result.status, said( result ) ).toBe( 0 );
+		expect( calls().find( ( c ) => c[ 1 ] === 'enable' ) ).toEqual( [ 'services', 'enable', 'gmailpostmastertools.googleapis.com', `--project=${ ID }` ] );
+		expect( result.stdout ).toContain( 'run this again with --postmaster-domain example.com, the domain your email is sent from' );
+		expect( google() ).toEqual( [] );
+	} );
+
+	it( 'adds the sending domain to the account\'s Postmaster Tools list and verifies it, with no record when Google agrees', () => {
+		const result = run( [ '--project', ID, '--key-out', keyOut, '--modules', 'postmaster', '--postmaster-domain', 'Mail.Example.org' ], { env: { FAKE_GOOGLE_POSTMASTER_EMPTY: 'true' } } );
+		expect( result.status, said( result ) ).toBe( 0 );
+		expect( postmaster() ).toEqual( [ `GET ${ PM }/domains?pageSize=200`, `POST ${ PM }/domains`, `POST ${ PM }/domains/mail.example.org:verify` ] );
+		expect( result.stdout ).toContain( `Gmail Postmaster Tools access for mail.example.org: ${ EMAIL } adds the domain to its own list and verifies it.` );
+		expect( result.stdout ).toContain( 'Verified: mail.example.org is in the account\'s Postmaster Tools list' );
+		expect( result.stdout ).not.toContain( 'made-up-postmaster-token' );
+		expect( said( result ) ).not.toContain( 'KEY-MARKER' );
+	} );
+
+	it( 'takes --domain as the sending domain, and changes nothing for one already verified there', () => {
+		const result = run( [ '--project', ID, '--key-out', keyOut, '--domain', 'example.com' ] );
+		expect( result.status, said( result ) ).toBe( 0 );
+		expect( postmaster() ).toEqual( [ `GET ${ PM }/domains?pageSize=200` ] );
+		expect( result.stdout ).toContain( 'Already there: example.com is verified in the account\'s Postmaster Tools list.' );
+	} );
+
+	it( 'prints the TXT record and exits 2 while Google cannot see it for the sending domain', () => {
+		const result = run( [ '--project', ID, '--key-out', keyOut, '--modules', 'postmaster', '--postmaster-domain', 'mail.example.org', '--wait', '0' ], { env: { FAKE_GOOGLE_POSTMASTER_EMPTY: 'true', FAKE_GOOGLE_UNVERIFIED: 'true' } } );
+		expect( result.status ).toBe( 2 );
+		expect( postmaster() ).toEqual( [ `GET ${ PM }/domains?pageSize=200`, `POST ${ PM }/domains`, `POST ${ PM }/domains/mail.example.org:verify`, `GET ${ PM }/domains/mail.example.org/verificationToken?verificationMethod=TXT`, `POST ${ PM }/domains/mail.example.org:verify` ] );
+		expect( result.stdout ).toContain( 'Add this TXT record at the DNS host for mail.example.org' );
+		expect( result.stdout ).toContain( 'google-site-verification=made-up-postmaster-token' );
+		expect( result.stdout ).toContain( 'Not verified yet: domains.verify: Google answered 400' );
+		expect( result.stdout ).toContain( 'Nearly done' );
+	} );
+
+	it( 'asks for one record, not two, while the site\'s own domain is not verified yet', () => {
+		const result = run( [ '--project', ID, '--key-out', keyOut, '--domain', 'example.com', '--wait', '0' ], { env: { FAKE_GOOGLE_POSTMASTER_EMPTY: 'true', FAKE_GOOGLE_UNVERIFIED: 'true' } } );
+		expect( result.status ).toBe( 2 );
+		expect( postmaster() ).toEqual( [] );
+		expect( result.stdout ).toContain( 'Gmail Postmaster Tools access for example.com: after the record above is live, the same command adds the domain there too.' );
+	} );
+
+	it( 'names the Postmaster step in a dry run', () => {
+		const result = run( [ '--project', ID, '--key-out', keyOut, '--domain', 'example.com', '--dry-run' ] );
+		expect( result.stdout ).toContain( 'Then it adds example.com to its Gmail Postmaster Tools list and verifies it.' );
+		expect( google() ).toEqual( [] );
 	} );
 
 	it( 'downloads the key through cloudshell in Cloud Shell', () => {

@@ -25,7 +25,7 @@ Usage: sitesignals            start the MCP server (your client runs this)
 Settings (environment variables):
   GOOGLE_SERVICE_ACCOUNT_KEY   required: the service account's JSON key, or the path of the key file
   MODULES                      which modules are on, such as search-console,ga4. Left out:
-                               search-console, ga4, pagespeed, and crux with GOOGLE_API_KEY
+                               search-console, ga4, postmaster, pagespeed, and crux with GOOGLE_API_KEY
   ALLOW_WRITES                 "true" switches on sitemaps_delete
   GOOGLE_API_KEY               an API key, for crux (on only with it)
 

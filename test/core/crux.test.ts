@@ -113,8 +113,8 @@ describe( 'the API key', () => {
 
 	it( 'switches crux on by default only when it is set', async () => {
 		const key = await serviceAccountKey();
-		expect( loadModules( { serviceAccountKey: key } ).map( ( m ) => m.name ) ).toEqual( [ 'search-console', 'ga4', 'pagespeed', 'core' ] );
-		expect( loadModules( { serviceAccountKey: key, apiKey: KEY } ).map( ( m ) => m.name ) ).toEqual( [ 'search-console', 'ga4', 'crux', 'pagespeed', 'core' ] );
+		expect( loadModules( { serviceAccountKey: key } ).map( ( m ) => m.name ) ).toEqual( [ 'search-console', 'ga4', 'postmaster', 'pagespeed', 'core' ] );
+		expect( loadModules( { serviceAccountKey: key, apiKey: KEY } ).map( ( m ) => m.name ) ).toEqual( [ 'search-console', 'ga4', 'postmaster', 'crux', 'pagespeed', 'core' ] );
 		expect( loadModules( { serviceAccountKey: key, apiKey: KEY, modules: 'search-console' } ).map( ( m ) => m.name ) ).toEqual( [ 'search-console', 'core' ] );
 	} );
 

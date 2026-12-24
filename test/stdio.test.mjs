@@ -19,8 +19,9 @@ const BIN = join( ROOT, 'bin/stdio.mjs' );
 const FAKE = join( ROOT, 'test/fixtures/fake-google.mjs' );
 const SEARCH_CONSOLE_TOOLS = [ 'sites', 'search_analytics', 'compare_periods', 'page_history', 'top_movers', 'inspect_url', 'sitemaps_list', 'sitemaps_submit' ];
 const GA4_TOOLS = [ 'ga4_properties', 'ga4_run_report', 'ga4_run_realtime_report', 'ga4_check_compatibility', 'ga4_metadata', 'ga4_key_events' ];
+const POSTMASTER_TOOLS = [ 'postmaster_domains', 'postmaster_query_stats', 'postmaster_compliance_status' ];
 // With MODULES left out and no GOOGLE_API_KEY.
-const TOOLS = [ ...SEARCH_CONSOLE_TOOLS, ...GA4_TOOLS, 'pagespeed_run', 'access' ];
+const TOOLS = [ ...SEARCH_CONSOLE_TOOLS, ...GA4_TOOLS, ...POSTMASTER_TOOLS, 'pagespeed_run', 'access' ];
 
 let dir;
 let keyJson;
@@ -80,7 +81,7 @@ describe( 'sitesignals over stdio', () => {
 		expect( client.getInstructions() ).toMatch( /Call sites first/ );
 		// The questions it starts with are the README's, word for word.
 		const questions = client.getInstructions().split( '\n\n' )[ 0 ].split( '\n' ).slice( 1 ).map( ( line ) => line.slice( 2, line.indexOf( '?' ) + 1 ) );
-		expect( questions ).toHaveLength( 3 );
+		expect( questions ).toHaveLength( 4 );
 		const readme = readFileSync( join( ROOT, 'README.md' ), 'utf8' );
 		for ( const question of questions ) {
 			expect( readme ).toContain( question );
@@ -149,6 +150,41 @@ describe( 'sitesignals with ga4 on', () => {
 			// Not in the list it kept, so the list is read again before refusing.
 			'GET https://analyticsadmin.googleapis.com/v1beta/accountSummaries?pageSize=200',
 		] );
+	} );
+} );
+
+describe( 'sitesignals with postmaster on', () => {
+	it( 'lists the sending domains, queries one it can read and refuses one it cannot', async () => {
+		const { client } = await start( { GOOGLE_SERVICE_ACCOUNT_KEY: keyFile, MODULES: 'postmaster' } );
+		expect( ( await client.listTools() ).tools.map( ( t ) => t.name ) ).toEqual( [ ...POSTMASTER_TOOLS, 'access' ] );
+		const metricDefinitions = [ { name: 'spam', baseMetric: { standardMetric: 'SPAM_RATE' } } ];
+		const stats = await client.callTool( { name: 'postmaster_query_stats', arguments: { domain: 'domains/example.com', metricDefinitions, aggregationGranularity: 'DAILY', pageSize: 200 } } );
+		expect( stats.isError ).toBeFalsy();
+		const answer = JSON.parse( stats.content[ 0 ].text );
+		expect( answer.domainStats[ 0 ] ).toMatchObject( { metric: 'spam', value: { floatValue: 0.0004 } } );
+		// Sent as given; only timeQuery, left out, was filled in.
+		expect( answer.asked ).toMatchObject( { metricDefinitions, aggregationGranularity: 'DAILY', pageSize: 200 } );
+		expect( Object.keys( answer.asked ).sort() ).toEqual( [ 'aggregationGranularity', 'metricDefinitions', 'pageSize', 'timeQuery' ] );
+		const status = await client.callTool( { name: 'postmaster_compliance_status', arguments: { domain: 'domains/example.com' } } );
+		expect( JSON.parse( status.content[ 0 ].text ).complianceData.rowData ).toHaveLength( 2 );
+		const refused = await client.callTool( { name: 'postmaster_query_stats', arguments: { domain: 'domains/other.com', metricDefinitions } } );
+		expect( refused.content[ 0 ].text ).toMatch( /^Refused\. domain: "domains\/other\.com" is not a sending domain this service account can read/ );
+		expect( sent() ).toEqual( [
+			'POST https://oauth2.googleapis.com/token',
+			'GET https://gmailpostmastertools.googleapis.com/v2/domains?pageSize=200',
+			'POST https://gmailpostmastertools.googleapis.com/v2/domains/example.com/domainStats:query',
+			'GET https://gmailpostmastertools.googleapis.com/v2/domains/example.com/complianceStatus',
+			// Not in the list it kept, so the list is read again before refusing.
+			'GET https://gmailpostmastertools.googleapis.com/v2/domains?pageSize=200',
+		] );
+	} );
+
+	it( 'starts with no sending domain: the list is empty and access says what to run', async () => {
+		const { client } = await start( { GOOGLE_SERVICE_ACCOUNT_KEY: keyFile, MODULES: 'postmaster', FAKE_GOOGLE_POSTMASTER_EMPTY: 'true' } );
+		expect( JSON.parse( ( await client.callTool( { name: 'postmaster_domains', arguments: {} } ) ).content[ 0 ].text ) ).toEqual( { domains: [] } );
+		const access = JSON.parse( ( await client.callTool( { name: 'access', arguments: {} } ) ).content[ 0 ].text );
+		expect( access.modules[ 0 ] ).toMatchObject( { module: 'postmaster', on: true, resource: 'domain', listTool: 'postmaster_domains', canRead: [] } );
+		expect( access.modules[ 0 ].howToAdd ).toContain( 'sitesignals setup --postmaster-domain example.com' );
 	} );
 } );
 

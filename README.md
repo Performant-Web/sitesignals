@@ -10,7 +10,7 @@ sitesignals is an MCP server that lets Claude, Claude Code, Cursor or any other 
 |---|---|---|---|
 | 1 | **Which searches bring people to our site, and what's rising or falling?** | `search-console` | on |
 | 2 | **How many visitors, from which campaigns and channels, and did they convert?** | `ga4` | on, once the service account is added in Google Analytics |
-| 3 | **Is Gmail treating our email as spam?** | `postmaster` | not built yet: waits for a trial |
+| 3 | **Is Gmail treating our email as spam?** | `postmaster` | on, once the setup command has added your sending domain; Google has numbers only for a domain that sends Gmail users a steady volume of mail |
 | 4 | **Is our site fast for real users, and what slows it?** | `crux`, `pagespeed` | `pagespeed` is on; `crux`, the real-user half, comes on with [an API key](#optional-extras) |
 
 Ask in your own words: the agent knows which tool answers what. A module that answers none of these would be a bonus, off until [`MODULES`](#modules) names it; there is none today.
@@ -41,9 +41,10 @@ This makes a Google Cloud project with a *service account*: a Google identity fo
 3. It creates the project, turns on the Google APIs for the questions above, and creates the service account and its key. Each line it prints says what it did.
 4. It then prints a TXT record. Add it at your DNS host as a new record, next to the one you added when you verified the site; keep both. It checks every 15 seconds for five minutes. If DNS is slower than that, it stops with "Not verified yet": run the same command again later, and it picks up where it left off.
 5. Once Google sees the record, the service account is an owner of the property, and your browser downloads the key file, `sitesignals-key.json`, then a second small file, `sitesignals-api-key.txt`, for the speed question.
-6. For Google Analytics, add the service account's email (the command prints it) in Analytics: Admin, Property access management, Add users, with the role **Viewer** ([Google's page](https://support.google.com/analytics/answer/9305788)). This can wait: until then, question 2 answers that it can read nothing.
+6. For the Gmail question, the same command adds your domain to the service account's own list in Gmail Postmaster Tools, with no second record. If your email is sent from another domain, such as `mail.example.com`, add `--postmaster-domain mail.example.com` to the command; it then prints one more TXT record for that domain.
+7. For Google Analytics, add the service account's email (the command prints it) in Analytics: Admin, Property access management, Add users, with the role **Viewer** ([Google's page](https://support.google.com/analytics/answer/9305788)). This can wait: until then, question 2 answers that it can read nothing.
 
-The key file is the one thing to keep safe: whoever has it can read your Search Console and Analytics data. It goes into one place only, Cloudflare's form in step 2. Do not email it or paste it into a chat.
+The key file is the one thing to keep safe: whoever has it can read your Search Console, Analytics and Postmaster Tools data. It goes into one place only, Cloudflare's form in step 2. Do not email it or paste it into a chat.
 
 Why the service account becomes an **owner**: adding it as a user in Search Console (Settings, Users and permissions) fails for a new service account with "email not found", a Google-side problem seen since April 2026. Verifying the site as the service account avoids it. sitesignals itself only reads, except submitting a sitemap, which asks each time.
 
@@ -60,12 +61,14 @@ On Windows, use Cloud Shell, or the command inside [WSL](https://learn.microsoft
 <summary>Without a terminal, in the Google Cloud console</summary>
 
 1. [Create a project](https://console.cloud.google.com/projectcreate), named for example `sitesignals`.
-2. [Enable the APIs](https://console.cloud.google.com/flows/enableapi?apiid=searchconsole.googleapis.com,analyticsdata.googleapis.com,analyticsadmin.googleapis.com,chromeuxreport.googleapis.com,pagespeedonline.googleapis.com) in it: Search Console, Google Analytics Data and Admin, Chrome UX Report and PageSpeed Insights.
+2. [Enable the APIs](https://console.cloud.google.com/flows/enableapi?apiid=searchconsole.googleapis.com,analyticsdata.googleapis.com,analyticsadmin.googleapis.com,gmailpostmastertools.googleapis.com,chromeuxreport.googleapis.com,pagespeedonline.googleapis.com) in it: Search Console, Google Analytics Data and Admin, Gmail Postmaster Tools, Chrome UX Report and PageSpeed Insights.
 3. [Create a service account](https://console.cloud.google.com/iam-admin/serviceaccounts/create) in it. It needs no role: skip the optional steps.
 4. Open the service account, then Keys, Add key, Create new key, JSON. The key file downloads.
 5. In [Search Console](https://search.google.com/search-console), open your property, then Settings, Users and permissions, Add user. Add the service account's email with the permission **Restricted**.
 
 If step 5 answers "email not found", that is the Google-side problem above. It sometimes clears after some hours; otherwise, the command in Cloud Shell is the way around it.
+
+The Gmail question needs the command: a sending domain has to be added by the service account itself, and no page in the console does that.
 
 </details>
 
@@ -106,6 +109,7 @@ Then ask the questions, as they are written [at the top](#what-you-can-ask):
 
 - Which searches bring people to our site, and what's rising or falling?
 - How many visitors, from which campaigns and channels, and did they convert?
+- Is Gmail treating our email as spam?
 - Is our site fast for real users, and what slows it?
 
 If one finds nothing, ask it to **"call access"**: it lists what your server can read and, where it can read nothing, says what to add, and where.
@@ -197,6 +201,24 @@ Dimension and metric names are the property's own and are sent as given: the age
 **Left out:** pivot and batch reports (the same data as `ga4_run_report`), funnels (Google's v1alpha, which may change), the property's settings, audience exports, audience lists, recurring audience lists and report tasks (each creates something at Google), `chat` (another scope, and an answer rather than data), conversion events (replaced by key events), and Firebase links (for apps).
 
 Google has [its own Analytics MCP server](https://github.com/googleanalytics/google-analytics-mcp), which runs on your computer. This module exists so that one server, signed in once, has Search Console and Analytics side by side.
+
+### postmaster
+
+How Gmail sees the mail a domain sends, from [Gmail Postmaster Tools](https://postmaster.google.com/): the share of it that people report as spam, whether it passes SPF, DKIM and DMARC, delivery errors, and whether the domain meets Google's [email sender guidelines](https://support.google.com/a/answer/81126). It reads the sending domains in the service account's own Postmaster Tools list, and refuses any other. With none added yet it still starts, and `access` says what to run.
+
+- **APIs:** Gmail Postmaster Tools API. `sitesignals setup` turns it on; by hand, [enable it](https://console.cloud.google.com/flows/enableapi?apiid=gmailpostmastertools.googleapis.com) in the service account's Cloud project.
+- **Access:** `sitesignals setup --domain example.com` (or `--postmaster-domain mail.example.com` when mail is sent from another domain): the service account adds the domain to its own list and verifies it, through a DNS TXT record, or with none when it has already verified that domain for Search Console. Adding the service account as a user in Postmaster Tools was not enough when tried: the API still listed no domain.
+- **Google's reference:** [the Postmaster Tools API](https://developers.google.com/workspace/gmail/postmaster/reference/rest) and [its setup guide](https://developers.google.com/workspace/gmail/postmaster/guides/setup).
+
+| Tool | What it does |
+|---|---|
+| `postmaster_domains` | The sending domains this deployment can read, with each one's permission and verification state |
+| `postmaster_query_stats` | Daily or overall numbers for a domain: spam rate, authentication, TLS, delivery errors, feedback loops |
+| `postmaster_compliance_status` | Whether the domain meets each of Google's sender requirements: `COMPLIANT` or `NEEDS_WORK` |
+
+The last two take `domain` (`domains/example.com`, as `postmaster_domains` lists it) and `fields`. `postmaster_query_stats` takes the API's own request fields, `metricDefinitions`, `timeQuery`, `aggregationGranularity`, `pageSize` and `pageToken`, sent as given; left out, `timeQuery` is the last 30 days, and nothing else is filled in. A rate comes back as a fraction: 0.001 is 0.10%. Google's own line for the spam rate is to stay below 0.10% and never reach 0.30%.
+
+**Limits:** Google has numbers only for a domain that sends Gmail users a steady volume of mail; for others the answer is empty, or "not found" for the compliance status. This version of the API (v2) has no domain or IP reputation; v1, which had, is gone. Adding and verifying a domain is marked Developer Preview by Google and may change.
 
 ### crux
 
