@@ -81,9 +81,7 @@ describe( 'the site', () => {
 
 	it( 'leaves no Markdown unrendered', () => {
 		for ( const [ file, html ] of Object.entries( pages ) ) {
-			// What is between code and structured data, where these marks are allowed.
-			const text = html.split( /<(?:pre|code|script)[^]*?<\/(?:pre|code|script)>/ ).join( ' ' );
-			expect( text, file ).not.toMatch( /\*\*|\]\(|```|\| *---/ );
+			expect( html, file ).not.toMatch( /\*\*|\]\(|```|\| *---/ );
 		}
 	} );
 
