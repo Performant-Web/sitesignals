@@ -267,7 +267,7 @@ The key goes to Google in a request header, never in an address, so it cannot en
 
 ### Maybe later
 
-Only if the five modules leave a gap: Google Ads (it needs a developer token that Google approves), BigQuery exports of Search Console and Analytics data, and Merchant Center (useful only to shops).
+Only if the five modules leave a gap: Google Ads (it needs a developer token that Google approves) and BigQuery exports of Search Console and Analytics data.
 
 ### Not possible
 
