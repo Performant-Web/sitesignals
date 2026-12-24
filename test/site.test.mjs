@@ -61,7 +61,7 @@ describe( 'the site', () => {
 
 	it( 'runs no script and loads nothing from anywhere else', () => {
 		for ( const html of Object.values( pages ) ) {
-			expect( html.replace( /<script type="application\/ld\+json">/g, '' ) ).not.toContain( '<script' );
+			expect( html.split( '<script' ).slice( 1 ).filter( ( rest ) => ! rest.startsWith( ' type="application/ld+json">' ) ) ).toEqual( [] );
 			expect( html ).not.toMatch( /<(?:img|iframe|source)[^>]+src="https?:/ );
 			expect( html ).not.toMatch( /<link rel="(?:stylesheet|preload|icon)"[^>]+href="https?:/ );
 		}

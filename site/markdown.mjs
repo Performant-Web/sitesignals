@@ -57,7 +57,7 @@ export function render( source, link = ( href ) => href ) {
 	const item = /^(\d+\.|-) +/;
 	while ( i < lines.length ) {
 		const line = lines[ i ];
-		if ( ! line.trim() || /^<!--.*-->$/.test( line ) ) {
+		if ( ! line.trim() || line.startsWith( '<!-- ' ) ) { // a page's title and description, one line each
 			i++;
 		} else if ( line.startsWith( '```' ) ) {
 			const code = [];
