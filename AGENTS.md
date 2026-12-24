@@ -8,7 +8,7 @@ An MCP server that gives an AI agent what Google knows about a site. It answers 
 - **A tool earns its place.** Every tool is sent to the agent with every conversation. One that duplicates another, or that no question needs, is not added; each module's tool list stays under its budget (`test/core/tools.test.ts`).
 - **Recipes are guidance.** The common requests are data (`RECIPES`), written in the tool's description and run in a test. Nothing checks a request against them.
 - **The core runs anywhere.** `src/core/` uses web standard APIs only (`fetch`, Web Crypto) and the MCP SDK. No `node:` imports, no Workers APIs, no Hono. `tsconfig.lib.json` builds it without Node or Workers types and a lint rule bans the imports, so a slip fails `npm run check`.
-- **Thin pass-through.** A tool that is an API method takes that method's own request fields. Validate fields, fill only the ones left out, return Google's answer as it came. The conveniences (`compare_periods`, `page_history`, `top_movers`) are a few `search_analytics` calls joined; they add arithmetic, never opinions. The one stated exception: `pagespeed_run` asks Google for a compact answer when `fields` is left out (`fields: "*"` gets all of it), because the full one is too big for a tool call.
+- **Thin pass-through.** A tool that is an API method takes that method's own request fields. Validate fields, fill only the ones left out, return Google's answer as it came. The conveniences (`compare_periods`, `page_history`, `top_movers`) are a few `search_analytics` calls joined; they add arithmetic, never opinions. The one stated exception: `pagespeed_run` trims Google's answer itself when `fields` is left out (`fields: "*"` returns all of it), because the full one is too big for a tool call and Google's selector cannot reach inside an audit.
 - **A tool that reads private data takes its module's resource, and one the credential cannot list is refused.** `siteUrl` for Search Console, read through `allowed()` in `src/core/search-console/client.ts`; each module has its own list and its own gate. A tool that reads public data takes any URL. A test lists every tool as gated or not, and fails for one that is missing.
 - **A module is given a credential, never the key.** `loadModules` turns the key into a `Credential` (an email and a way to a token for a scope) once, and that is all a module sees.
 - **Read-only by default.** A tool that changes something at Google is marked `write: true` and refuses to run without `confirm: true`, before anything is sent. One that removes something is also `destructive: true` and is not offered at all unless `ALLOW_WRITES=true`.
@@ -32,7 +32,7 @@ src/core/                 what both entries share: web standards only
   search-console/         client (the API and the site check), tools, compare
   ga4/                    client (the Data and Admin APIs, the property check), tools
   crux/                   tools: public data, with GOOGLE_API_KEY (keyedApi in google.ts)
-  pagespeed/              tools: public data, the key if there is one; the one default selector
+  pagespeed/              tools: public data, signed in as the service account (openid); the one answer trimmed here
 src/server/
   app.ts                  the MCP endpoint as a Hono app, the same on every host
   workers.ts              the Cloudflare Workers entry: OAuth provider around app.ts

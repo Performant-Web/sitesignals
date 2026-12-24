@@ -23,7 +23,7 @@ export interface Config {
 	// "true" switches on the tools that remove things.
 	allowWrites?: string | boolean;
 	// GOOGLE_API_KEY, the one optional extra: an API key for the APIs that
-	// take no sign-in. crux needs it; pagespeed uses it for a higher limit.
+	// take no sign-in. Only crux uses it, and cannot work without it.
 	apiKey?: string;
 	fetcher?: Fetch;
 }

@@ -6,7 +6,7 @@
 //   GOOGLE_SERVICE_ACCOUNT_KEY   the service account's JSON key, or the path of the key file
 //   MODULES                      optional; left out, every module that answers a question
 //   ALLOW_WRITES                 optional, "true" switches on sitemaps_delete
-//   GOOGLE_API_KEY               optional, an API key for crux and pagespeed
+//   GOOGLE_API_KEY               optional, an API key for crux
 //
 // stdout carries the protocol, so everything said to a person goes to stderr.
 
@@ -27,7 +27,7 @@ Settings (environment variables):
   MODULES                      which modules are on, such as search-console,ga4. Left out:
                                search-console, ga4, pagespeed, and crux with GOOGLE_API_KEY
   ALLOW_WRITES                 "true" switches on sitemaps_delete
-  GOOGLE_API_KEY               an API key, for crux (on only with it) and pagespeed
+  GOOGLE_API_KEY               an API key, for crux (on only with it)
 
 sitesignals setup --domain example.com also gives the service account access
 to that Search Console property. Or add its email by hand, in the property's

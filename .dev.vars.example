@@ -9,8 +9,8 @@
 # names. They are left out of this file so that the deploy form does not ask
 # for something that cannot exist yet.
 #
-# GOOGLE_API_KEY is optional and left out too: an API key for the speed
-# modules, crux and pagespeed (README, Optional extras). MODULES is left out
+# GOOGLE_API_KEY is optional and left out too: an API key for crux,
+# Chrome's real-user speed data (README, Optional extras). MODULES is left out
 # as well: that means every module that answers one of the README's questions.
 
 # The contents of your Google service account's JSON key file, on one line.
