@@ -113,28 +113,24 @@ describe( 'the Search Console API', () => {
 		expect( await sc.sites() ).toEqual( SITES );
 		await sc.searchAnalytics( one, { startDate: '2026-12-01', endDate: '2026-12-02' } );
 		await sc.inspectUrl( two, 'https://shop.example.org/a' );
-		await sc.sitemapsList( one );
-		await sc.sitemapsGet( two, 'https://shop.example.org/sitemap.xml' );
+		await sc.sitemapsList( two );
 		expect( await sc.sitemapsSubmit( one, 'https://example.com/sitemap.xml' ) ).toEqual( {} );
 		await sc.sitemapsDelete( one, 'https://example.com/sitemap.xml' );
-		await sc.site( two );
 
 		const root = 'https://www.googleapis.com/webmasters/v3/sites';
 		const a = `${ root }/sc-domain%3Aexample.com`;
-		const b = `${ root }/https%3A%2F%2Fshop.example.org%2F`;
 		expect( net.calls.slice( 1 ).map( ( c ) => `${ c.method } ${ c.url }` ) ).toEqual( [
 			`GET ${ root }`,
 			`POST ${ a }/searchAnalytics/query`,
 			'POST https://searchconsole.googleapis.com/v1/urlInspection/index:inspect',
-			`GET ${ a }/sitemaps`,
-			`GET ${ b }/sitemaps/https%3A%2F%2Fshop.example.org%2Fsitemap.xml`,
+			`GET ${ root }/https%3A%2F%2Fshop.example.org%2F/sitemaps`,
 			`PUT ${ a }/sitemaps/https%3A%2F%2Fexample.com%2Fsitemap.xml`,
 			`DELETE ${ a }/sitemaps/https%3A%2F%2Fexample.com%2Fsitemap.xml`,
-			`GET ${ b }`,
 		] );
 		expect( net.to( 'index:inspect' )[ 0 ]!.body ).toEqual( { inspectionUrl: 'https://shop.example.org/a', siteUrl: two } );
 		expect( net.calls[ 1 ]!.headers.get( 'Authorization' ) ).toBe( 'Bearer google-token' );
-		expect( sc.api.lastStatus ).toBe( 200 );
+		// The last call was the delete.
+		expect( sc.api.lastStatus ).toBe( 204 );
 	} );
 
 	it( 'sends fields with the methods that read, and only when given', async () => {
@@ -145,14 +141,10 @@ describe( 'the Search Console API', () => {
 		await sc.searchAnalytics( site, {}, 'rows(keys,clicks)' );
 		await sc.inspectUrl( site, 'https://example.com/a', undefined, 'inspectionResult/indexStatusResult' );
 		await sc.sitemapsList( site, 'https://example.com/index.xml', 'sitemap(path,errors)' );
-		await sc.sitemapsGet( site, 'https://example.com/sitemap.xml', 'path' );
-		await sc.site( site, 'permissionLevel' );
 		expect( net.calls.slice( 1 ).map( ( c ) => c.url ) ).toEqual( [
 			`${ a }/searchAnalytics/query?fields=rows(keys%2Cclicks)`,
 			'https://searchconsole.googleapis.com/v1/urlInspection/index:inspect?fields=inspectionResult%2FindexStatusResult',
 			`${ a }/sitemaps?sitemapIndex=https%3A%2F%2Fexample.com%2Findex.xml&fields=sitemap(path%2Cerrors)`,
-			`${ a }/sitemaps/https%3A%2F%2Fexample.com%2Fsitemap.xml?fields=path`,
-			`${ a }?fields=permissionLevel`,
 		] );
 	} );
 
@@ -162,10 +154,10 @@ describe( 'the Search Console API', () => {
 			[ 'googleapis.com', json( { error: { code: 403, message: "User does not have sufficient permission for site 'sc-domain:example.com'.", status: 'PERMISSION_DENIED' } }, 403 ) ],
 		] );
 		const sc = searchConsole( { credential: serviceAccount( await serviceAccountKey(), net.fetch ), fetcher: net.fetch } );
-		const error = await sc.site( 'sc-domain:example.com' ).catch( ( e: unknown ) => e );
+		const error = await sc.sitemapsList( 'sc-domain:example.com' ).catch( ( e: unknown ) => e );
 		expect( error ).toBeInstanceOf( GoogleError );
 		expect( ( error as GoogleError ).status ).toBe( 403 );
-		expect( ( error as GoogleError ).message ).toBe( "sites.get: Google answered 403 PERMISSION_DENIED: User does not have sufficient permission for site 'sc-domain:example.com'." );
+		expect( ( error as GoogleError ).message ).toBe( "sitemaps.list: Google answered 403 PERMISSION_DENIED: User does not have sufficient permission for site 'sc-domain:example.com'." );
 		expect( sc.api.lastStatus ).toBe( 403 );
 	} );
 } );

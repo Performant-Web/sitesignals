@@ -17,8 +17,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 const ROOT = fileURLToPath( new URL( '..', import.meta.url ) );
 const BIN = join( ROOT, 'bin/stdio.mjs' );
 const FAKE = join( ROOT, 'test/fixtures/fake-google.mjs' );
-const TOOLS = [ 'sites', 'search_analytics', 'compare_periods', 'page_history', 'top_movers', 'inspect_url', 'sitemaps_list', 'sitemaps_get', 'sitemaps_submit', 'site_info', 'access' ];
-const GA4_TOOLS = [ 'ga4_properties', 'ga4_run_report', 'ga4_batch_run_reports', 'ga4_run_pivot_report', 'ga4_batch_run_pivot_reports', 'ga4_run_realtime_report', 'ga4_run_funnel_report', 'ga4_check_compatibility', 'ga4_metadata', 'ga4_quotas', 'ga4_property', 'ga4_data_retention', 'ga4_data_streams', 'ga4_key_events', 'ga4_custom_dimensions', 'ga4_custom_metrics', 'ga4_google_ads_links' ];
+const TOOLS = [ 'sites', 'search_analytics', 'compare_periods', 'page_history', 'top_movers', 'inspect_url', 'sitemaps_list', 'sitemaps_submit', 'access' ];
+const GA4_TOOLS = [ 'ga4_properties', 'ga4_run_report', 'ga4_run_realtime_report', 'ga4_check_compatibility', 'ga4_metadata', 'ga4_key_events' ];
 
 let dir;
 let keyJson;
@@ -124,7 +124,7 @@ describe( 'sitesignals over stdio', () => {
 } );
 
 describe( 'sitesignals with ga4 on', () => {
-	it( 'lists its 17 tools after search-console\'s, and runs a report on a property it can read', async () => {
+	it( 'lists its six tools after search-console\'s, and runs a report on a property it can read', async () => {
 		const { client } = await start( { GOOGLE_SERVICE_ACCOUNT_KEY: keyFile, MODULES: 'search-console,ga4' } );
 		const names = ( await client.listTools() ).tools.map( ( t ) => t.name );
 		expect( names ).toEqual( [ ...TOOLS.filter( ( n ) => n !== 'access' ), ...GA4_TOOLS, 'access' ] );

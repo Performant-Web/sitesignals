@@ -46,11 +46,9 @@ export interface SearchConsole {
 	// The same site string if the credential can read it; otherwise throws SiteRefused.
 	allowed( siteUrl: unknown ): Promise<string>;
 	// `fields` is Google's partial-response selector, on the methods that read.
-	site( siteUrl: string, fields?: string ): Promise<unknown>;
 	searchAnalytics( siteUrl: string, body: Record<string, unknown>, fields?: string ): Promise<SearchAnalyticsResponse>;
 	inspectUrl( siteUrl: string, inspectionUrl: string, languageCode?: string, fields?: string ): Promise<unknown>;
 	sitemapsList( siteUrl: string, sitemapIndex?: string, fields?: string ): Promise<unknown>;
-	sitemapsGet( siteUrl: string, feedpath: string, fields?: string ): Promise<unknown>;
 	sitemapsSubmit( siteUrl: string, feedpath: string ): Promise<unknown>;
 	sitemapsDelete( siteUrl: string, feedpath: string ): Promise<unknown>;
 }
@@ -109,11 +107,9 @@ export function searchConsole( { credential, fetcher = fetch, now = Date.now }: 
 			}
 			return siteUrl;
 		},
-		site: ( siteUrl, fields ) => api.call( 'GET', withFields( base( siteUrl ), fields ), 'sites.get' ),
 		searchAnalytics: ( siteUrl, body, fields ) => api.call( 'POST', withFields( `${ base( siteUrl ) }/searchAnalytics/query`, fields ), 'searchanalytics.query', body ) as Promise<SearchAnalyticsResponse>,
 		inspectUrl: ( siteUrl, inspectionUrl, languageCode, fields ) => api.call( 'POST', withFields( INSPECT, fields ), 'urlInspection.index.inspect', { inspectionUrl, siteUrl, ...( languageCode ? { languageCode } : {} ) } ),
 		sitemapsList: ( siteUrl, sitemapIndex, fields ) => api.call( 'GET', withFields( `${ base( siteUrl ) }/sitemaps${ sitemapIndex ? `?sitemapIndex=${ encodeURIComponent( sitemapIndex ) }` : '' }`, fields ), 'sitemaps.list' ),
-		sitemapsGet: ( siteUrl, feedpath, fields ) => api.call( 'GET', withFields( `${ base( siteUrl ) }/sitemaps/${ encodeURIComponent( feedpath ) }`, fields ), 'sitemaps.get' ),
 		sitemapsSubmit: ( siteUrl, feedpath ) => api.call( 'PUT', `${ base( siteUrl ) }/sitemaps/${ encodeURIComponent( feedpath ) }`, 'sitemaps.submit' ),
 		sitemapsDelete: ( siteUrl, feedpath ) => api.call( 'DELETE', `${ base( siteUrl ) }/sitemaps/${ encodeURIComponent( feedpath ) }`, 'sitemaps.delete' ),
 	};

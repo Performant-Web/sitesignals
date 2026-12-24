@@ -40,34 +40,16 @@ const REPORT = {
 	offset: '20', limit: 50, metricAggregations: [ 'TOTAL', 'SOME_FUTURE_AGGREGATION' ], orderBys: [ { metric: { metricName: 'sessions' }, desc: true } ],
 	currencyCode: 'CAD', keepEmptyRows: true, returnPropertyQuota: true, comparisons: [ { name: 'mobile', dimensionFilter: FILTER } ],
 };
-const { offset: _offset, limit: _limit, metricAggregations: _aggregations, orderBys: _orders, ...pivotBase } = REPORT;
-const PIVOT = { ...pivotBase, pivots: [ { fieldNames: [ 'someFutureDimension' ], limit: 5 } ] };
 const REALTIME = { dimensions: [ { name: 'unifiedScreenName' } ], metrics: [ { name: 'activeUsers' } ], dimensionFilter: FILTER, metricFilter: REPORT.metricFilter, limit: '10', metricAggregations: [ 'TOTAL' ], orderBys: REPORT.orderBys, returnPropertyQuota: false, minuteRanges: [ { startMinutesAgo: 29, endMinutesAgo: 0 } ] };
-const FUNNEL = {
-	dateRanges: [ { startDate: '7daysAgo', endDate: 'today' } ], funnel: { isOpenFunnel: false, steps: [ { name: 'pricing', filterExpression: { funnelEventFilter: { eventName: 'view_pricing' } } } ] },
-	funnelBreakdown: { breakdownDimension: { name: 'deviceCategory' }, limit: 5 }, funnelNextAction: { nextActionDimension: { name: 'eventName' } },
-	funnelVisualizationType: 'TRENDED_FUNNEL', segments: [ { name: 'new', userSegment: {} } ], limit: 100, dimensionFilter: FILTER, returnPropertyQuota: true,
-};
 const COMPATIBILITY = { dimensions: REPORT.dimensions, metrics: REPORT.metrics, dimensionFilter: FILTER, metricFilter: REPORT.metricFilter, compatibilityFilter: 'COMPATIBLE' };
 
 // Tool, its arguments past property, and what Google must receive: the method, the URL and the body.
 const SENDS: [ string, Record<string, unknown>, string, string, unknown ][] = [
 	[ 'ga4_run_report', REPORT, 'POST', `${ DATA }/v1beta/${ PROPERTY }:runReport`, REPORT ],
-	[ 'ga4_batch_run_reports', { requests: [ REPORT, { property: PROPERTY, metrics: [ { name: 'users' } ] } ] }, 'POST', `${ DATA }/v1beta/${ PROPERTY }:batchRunReports`, { requests: [ REPORT, { property: PROPERTY, metrics: [ { name: 'users' } ], dateRanges: DEFAULT_RANGE } ] } ],
-	[ 'ga4_run_pivot_report', PIVOT, 'POST', `${ DATA }/v1beta/${ PROPERTY }:runPivotReport`, PIVOT ],
-	[ 'ga4_batch_run_pivot_reports', { requests: [ PIVOT ] }, 'POST', `${ DATA }/v1beta/${ PROPERTY }:batchRunPivotReports`, { requests: [ PIVOT ] } ],
 	[ 'ga4_run_realtime_report', REALTIME, 'POST', `${ DATA }/v1beta/${ PROPERTY }:runRealtimeReport`, REALTIME ],
-	[ 'ga4_run_funnel_report', FUNNEL, 'POST', `${ DATA }/v1alpha/${ PROPERTY }:runFunnelReport`, FUNNEL ],
 	[ 'ga4_check_compatibility', COMPATIBILITY, 'POST', `${ DATA }/v1beta/${ PROPERTY }:checkCompatibility`, COMPATIBILITY ],
 	[ 'ga4_metadata', {}, 'GET', `${ DATA }/v1beta/${ PROPERTY }/metadata`, undefined ],
-	[ 'ga4_quotas', {}, 'GET', `${ DATA }/v1alpha/${ PROPERTY }/propertyQuotasSnapshot`, undefined ],
-	[ 'ga4_property', {}, 'GET', `${ ADMIN }/${ PROPERTY }`, undefined ],
-	[ 'ga4_data_retention', {}, 'GET', `${ ADMIN }/${ PROPERTY }/dataRetentionSettings`, undefined ],
-	[ 'ga4_data_streams', { pageSize: 200, pageToken: 'next page' }, 'GET', `${ ADMIN }/${ PROPERTY }/dataStreams?pageSize=200&pageToken=next+page`, undefined ],
-	[ 'ga4_key_events', { pageSize: 10 }, 'GET', `${ ADMIN }/${ PROPERTY }/keyEvents?pageSize=10`, undefined ],
-	[ 'ga4_custom_dimensions', {}, 'GET', `${ ADMIN }/${ PROPERTY }/customDimensions`, undefined ],
-	[ 'ga4_custom_metrics', { pageToken: 'abc' }, 'GET', `${ ADMIN }/${ PROPERTY }/customMetrics?pageToken=abc`, undefined ],
-	[ 'ga4_google_ads_links', {}, 'GET', `${ ADMIN }/${ PROPERTY }/googleAdsLinks`, undefined ],
+	[ 'ga4_key_events', { pageSize: 200, pageToken: 'next page' }, 'GET', `${ ADMIN }/${ PROPERTY }/keyEvents?pageSize=200&pageToken=next+page`, undefined ],
 ];
 
 describe( 'the ga4 tools', () => {
@@ -75,7 +57,7 @@ describe( 'the ga4 tools', () => {
 		const { modules } = await setup();
 		const ga4 = modules.find( ( m ) => m.name === 'ga4' )!;
 		expect( ga4.tools.map( ( t ) => t.name ) ).toEqual( [ 'ga4_properties', ...SENDS.map( ( [ name ] ) => name ) ] );
-		expect( ga4.tools ).toHaveLength( 17 );
+		expect( ga4.tools ).toHaveLength( 6 );
 		expect( ga4.tools.every( ( t ) => ! t.write && ! t.destructive ) ).toBe( true );
 		expect( ga4.off ).toEqual( {} );
 		for ( const tool of ga4.tools ) {
@@ -107,30 +89,21 @@ describe( 'the ga4 tools', () => {
 } );
 
 describe( 'ga4 dateRanges', () => {
-	it.each( [ 'ga4_run_report', 'ga4_run_pivot_report', 'ga4_run_funnel_report' ] )( '%s fills it only when it and cohortSpec are both left out', async ( name ) => {
+	it( 'is filled in a report only when it and cohortSpec are both left out', async () => {
 		const { net, call } = await setup();
-		await call( name, { property: PROPERTY } );
-		await call( name, { property: PROPERTY, dateRanges: [ { startDate: 'today', endDate: 'today' } ] } );
-		const cohort = name === 'ga4_run_funnel_report' ? {} : { cohortSpec: { cohorts: [ { dimension: 'firstSessionDate', dateRange: { startDate: '2026-11-01', endDate: '2026-11-07' } } ] } };
-		await call( name, { property: PROPERTY, ...cohort } );
-		expect( asked( net ).map( ( c ) => c.body ) ).toEqual( [
-			{ dateRanges: DEFAULT_RANGE },
-			{ dateRanges: [ { startDate: 'today', endDate: 'today' } ] },
-			// The funnel has no cohortSpec, so its third call is the first again.
-			name === 'ga4_run_funnel_report' ? { dateRanges: DEFAULT_RANGE } : cohort,
-		] );
+		const cohort = { cohortSpec: { cohorts: [ { dimension: 'firstSessionDate', dateRange: { startDate: '2026-11-01', endDate: '2026-11-07' } } ] } };
+		const today = { dateRanges: [ { startDate: 'today', endDate: 'today' } ] };
+		for ( const args of [ {}, today, cohort ] ) {
+			await call( 'ga4_run_report', { property: PROPERTY, ...args } );
+		}
+		expect( asked( net ).map( ( c ) => c.body ) ).toEqual( [ { dateRanges: DEFAULT_RANGE }, today, cohort ] );
 	} );
 
-	it( 'fills it in each request of a batch that leaves it out, and in no other tool', async () => {
+	it( 'is filled in no other tool', async () => {
 		const { net, call } = await setup();
-		await call( 'ga4_batch_run_pivot_reports', { property: PROPERTY, requests: [ {}, { dateRanges: [ { startDate: 'today', endDate: 'today' } ] }, { cohortSpec: {} } ] } );
 		await call( 'ga4_run_realtime_report', { property: PROPERTY } );
 		await call( 'ga4_check_compatibility', { property: PROPERTY } );
-		expect( asked( net ).map( ( c ) => c.body ) ).toEqual( [
-			{ requests: [ { dateRanges: DEFAULT_RANGE }, { dateRanges: [ { startDate: 'today', endDate: 'today' } ] }, { cohortSpec: {} } ] },
-			{},
-			{},
-		] );
+		expect( asked( net ).map( ( c ) => c.body ) ).toEqual( [ {}, {} ] );
 	} );
 } );
 
@@ -143,20 +116,10 @@ describe( 'ga4 field shapes', () => {
 		[ 'ga4_run_report', { offset: '1e3' }, /^Refused\. offset: must be a whole number, or a string of digits/ ],
 		[ 'ga4_run_report', { limit: 2.5 }, /^Refused\. limit:/ ],
 		[ 'ga4_run_report', { currencyCode: '' }, /^Refused\. currencyCode: required, a non-empty string/ ],
-		[ 'ga4_run_pivot_report', { limit: 10 }, /^Refused\. limit: not a field of ga4_run_pivot_report/ ],
 		[ 'ga4_run_realtime_report', { dateRanges: [] }, /^Refused\. dateRanges: not a field of ga4_run_realtime_report/ ],
-		[ 'ga4_run_funnel_report', { funnel: [] }, /^Refused\. funnel: must be an object/ ],
 		[ 'ga4_check_compatibility', { compatibilityFilter: 1 }, /^Refused\. compatibilityFilter: required, a non-empty string/ ],
-		[ 'ga4_data_streams', { pageSize: '50' }, /^Refused\. pageSize: must be a whole number/ ],
+		[ 'ga4_key_events', { pageSize: '50' }, /^Refused\. pageSize: must be a whole number/ ],
 		[ 'ga4_metadata', { fields: '' }, /^Refused\. fields: must be a non-empty string/ ],
-		[ 'ga4_batch_run_reports', {}, /^Refused\. requests: required, a non-empty array/ ],
-		[ 'ga4_batch_run_reports', { requests: [] }, /^Refused\. requests: required, a non-empty array/ ],
-		[ 'ga4_batch_run_reports', { requests: [ 'x' ] }, /^Refused\. requests\[0\]: must be an object with the fields of ga4_run_report/ ],
-		[ 'ga4_batch_run_reports', { requests: [ {}, { dimension: [] } ] }, /^Refused\. requests\[1\]\.dimension: not a field of ga4_run_report\. Fields: property/ ],
-		[ 'ga4_batch_run_reports', { requests: [ { limit: 'ten' } ] }, /^Refused\. requests\[0\]\.limit: must be a whole number/ ],
-		[ 'ga4_batch_run_reports', { requests: [ { fields: 'rows' } ] }, /^Refused\. requests\[0\]\.fields: not a field of a request in a batch/ ],
-		[ 'ga4_batch_run_pivot_reports', { requests: [ { pivots: {} } ] }, /^Refused\. requests\[0\]\.pivots: must be an array/ ],
-		[ 'ga4_batch_run_reports', { metrics: [] }, /^Refused\. metrics: not a field of ga4_batch_run_reports\. Fields: property, requests, fields/ ],
 	] )( '%s refuses %j by Google\'s name for the field, before anything is fetched', async ( name, args, message ) => {
 		const { net, call } = await setup();
 		expect( text( await call( name, { property: PROPERTY, ...args } ) ) ).toMatch( message );
@@ -177,19 +140,11 @@ describe( 'the ga4 gate', () => {
 		expect( asked( net ) ).toEqual( [] );
 	} );
 
-	it( 'refuses a batch entry for another property, before anything is fetched', async () => {
-		const { net, call } = await setup();
-		for ( const name of [ 'ga4_batch_run_reports', 'ga4_batch_run_pivot_reports' ] ) {
-			expect( text( await call( name, { property: PROPERTY, requests: [ {}, { property: 'properties/654321' } ] } ) ), name ).toMatch( /^Refused\. requests\[1\]\.property: "properties\/654321" is not the batch's property "properties\/123456"\. A batch reads one property/ );
-		}
-		expect( net.calls ).toHaveLength( 0 );
-	} );
-
 	it( 'reads the list page by page, and keeps it for five minutes', async () => {
 		const pages = [ json( { accountSummaries: [ ACCOUNT_SUMMARIES[ 0 ] ], nextPageToken: 'two' } ), json( { accountSummaries: [ { account: 'accounts/2', propertySummaries: [ { property: 'properties/777' } ] } ] } ) ];
 		const { net, call } = await setup( [ [ SUMMARIES_ROUTE, () => pages.shift()! ] ] );
-		expect( ( await call( 'ga4_property', { property: 'properties/777' } ) ).isError ).toBeUndefined();
-		expect( ( await call( 'ga4_property', { property: PROPERTY } ) ).isError ).toBeUndefined();
+		expect( ( await call( 'ga4_metadata', { property: 'properties/777' } ) ).isError ).toBeUndefined();
+		expect( ( await call( 'ga4_metadata', { property: PROPERTY } ) ).isError ).toBeUndefined();
 		expect( net.to( '/accountSummaries?' ).map( ( c ) => new URL( c.url ).search ) ).toEqual( [ '?pageSize=200', '?pageSize=200&pageToken=two' ] );
 	} );
 
@@ -197,7 +152,7 @@ describe( 'the ga4 gate', () => {
 		const answers = [ json( { accountSummaries: [] } ), accountSummaries() ];
 		const { net, call } = await setup( [ [ SUMMARIES_ROUTE, () => answers.shift()! ] ] );
 		await call( 'ga4_properties', {} );
-		expect( ( await call( 'ga4_property', { property: PROPERTY } ) ).isError ).toBeUndefined();
+		expect( ( await call( 'ga4_metadata', { property: PROPERTY } ) ).isError ).toBeUndefined();
 		expect( net.to( '/accountSummaries?' ) ).toHaveLength( 2 );
 	} );
 } );
@@ -246,7 +201,7 @@ describe( 'ga4 errors', () => {
 
 	it( 'names the quota on Google\'s 429', async () => {
 		const { call } = await setup( [ [ ':runReport', json( { error: { code: 429, message: 'Exhausted property tokens per hour.', status: 'RESOURCE_EXHAUSTED' } }, 429 ) ] ] );
-		expect( text( await call( 'ga4_run_report', { property: PROPERTY } ) ) ).toBe( 'properties.runReport: Google answered 429 RESOURCE_EXHAUSTED: Exhausted property tokens per hour. That is the property\'s GA4 quota (a standard property has 200,000 tokens a day, 40,000 an hour, 14,000 an hour from one Cloud project, and 10 requests at once): wait before trying again, and ga4_quotas says what is left.' );
+		expect( text( await call( 'ga4_run_report', { property: PROPERTY } ) ) ).toBe( 'properties.runReport: Google answered 429 RESOURCE_EXHAUSTED: Exhausted property tokens per hour. That is the property\'s GA4 quota (a standard property has 200,000 tokens a day, 40,000 an hour, 14,000 an hour from one Cloud project, and 10 requests at once): wait before trying again. returnPropertyQuota: true on a report shows what is left.' );
 	} );
 
 	it( 'returns Google\'s 400 for a name it does not know, as Google said it', async () => {
