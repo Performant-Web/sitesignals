@@ -84,6 +84,19 @@ The button signs you in to Cloudflare, asks to connect your GitHub account, copi
 
 Leave everything else as it is, and leave **Protect with Cloudflare Access** off: it puts a Cloudflare login in front of the server, and no AI client can get past it.
 
+<details>
+<summary>From a terminal instead: one command</summary>
+
+Where you have Node.js 22 or newer and the key file, sign in to Cloudflare once with `npx wrangler login`, then:
+
+```
+npx -y sitesignals deploy --login octocat --key ~/Downloads/sitesignals-key.json
+```
+
+with your GitHub username in place of `octocat`. It uploads the server to your Cloudflare account with the key and the username as secrets, without showing the key, and prints your server's address. There is no copy of the repository to keep, and the same command updates it later. In Cloud Shell, where a browser cannot come back to the terminal, give it a [Cloudflare API token](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) made with the "Edit Cloudflare Workers" template, as `CLOUDFLARE_API_TOKEN`. Then go on with step 3; its two values are set with the two commands it prints.
+
+</details>
+
 Then create and deploy. The first build takes a minute or two. When it is done, delete `sitesignals-key.json` from your Downloads folder, and in Cloud Shell run `rm sitesignals-key.json`; the key now lives in Cloudflare. (Keep `sitesignals-api-key.txt` until step 3.) If you need a key again, running step 1's command again makes a new one.
 
 ### Step 3: Sign-in (about 5 minutes)
@@ -281,6 +294,10 @@ Only if the five modules leave a gap: Google Ads (it needs a developer token tha
 - **Google Trends.** Not part of sitesignals.
 
 ## Keeping it up to date
+
+**If you deployed with `sitesignals deploy`:** run `npx -y sitesignals@latest deploy`. It uploads the newest version and leaves your secrets as they are.
+
+**If you used the Deploy button:**
 
 The Deploy button made a new repository in your GitHub account: a copy with no link back to this one (not a fork), and Cloudflare deploys it again on every push to its `main` branch. To bring in the newest version, in a terminal with `git`:
 

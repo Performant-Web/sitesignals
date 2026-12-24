@@ -40,6 +40,7 @@ src/server/
   signin.ts, pages.ts     consent page and GitHub sign-in (Workers only)
 bin/stdio.mjs             the local entry: stdio, reads its settings from the environment
 bin/setup.mjs             sitesignals setup: the Google side through gcloud (project, APIs, account, key)
+bin/deploy.mjs            sitesignals deploy: the Cloudflare side through wrangler (run with npx, not a dependency); the Worker built into the package
 bin/lib/verify.mjs        the service account verifies a site itself; used by verify.mjs and setup.mjs
 bin/lib/postmaster.mjs    the service account adds a sending domain to its own Postmaster Tools list; used by setup.mjs
 docs/HOSTING.md           what each host needs; turning a deployment off
@@ -50,6 +51,7 @@ test/stdio.test.mjs       the real program, started by the MCP SDK's client, on 
 test/verify.test.mjs      bin/verify.mjs, run as the program it is, on Node
 test/site.test.mjs        the site as built: links, one h1, no scripts, every tool on Capabilities
 test/setup.test.mjs       bin/setup.mjs, with the fake gcloud in test/fixtures/bin first on PATH
+test/deploy.test.mjs      bin/deploy.mjs, with the fake npx (wrangler) in test/fixtures/bin first on PATH
 wrangler.jsonc            the Workers settings, the same for every deployment
 ```
 
@@ -61,8 +63,8 @@ wrangler.jsonc            the Workers settings, the same for every deployment
 - A new tool needs to be in one of the two tables in `test/core/tools.test.ts`: `GATED`, with the resource it takes and a request to refuse, or `UNGATED`, with the reason. The test fails until it is.
 - A new module needs a row in `BUDGET` in `test/core/tools.test.ts` (the characters its tools may send the agent), `consent`, `access()`, `question` and `recipes` if it answers one of the four and, where Google's 403 has a fix, `hint()`; `test/fixtures/fake-google.mjs` answers for it.
 - A change to sign-in needs a test through `worker.fetch` (`test/server/worker.test.ts`). Its "as deployed" tests go through workerd's own dispatch instead, with the execution context Cloudflare gives; a change to how the entry, the OAuth library and the endpoint are joined needs one there.
-- A change to `bin/stdio.mjs` needs a test in `test/stdio.test.mjs`; one to `bin/verify.mjs` or `bin/lib/verify.mjs`, in `test/verify.test.mjs`; one to `bin/setup.mjs` or `bin/lib/postmaster.mjs`, in `test/setup.test.mjs`. A new module's APIs go in `APIS` in `bin/setup.mjs`, and its section (what it reads, its APIs, where the email is added, its tools and limits) goes under Modules in `README.md`.
+- A change to `bin/stdio.mjs` needs a test in `test/stdio.test.mjs`; one to `bin/verify.mjs` or `bin/lib/verify.mjs`, in `test/verify.test.mjs`; one to `bin/setup.mjs` or `bin/lib/postmaster.mjs`, in `test/setup.test.mjs`; one to `bin/deploy.mjs`, in `test/deploy.test.mjs`. A new module's APIs go in `APIS` in `bin/setup.mjs`, and its section (what it reads, its APIs, where the email is added, its tools and limits) goes under Modules in `README.md`.
 
 A release is a pull request that changes the version in both places, then a GitHub release for the tag `v<version>`, published by Mike.
 
-Nothing is deployed from GitHub. Deploys are `npx wrangler deploy` by the deployment's owner, or Workers Builds in their own Cloudflare account.
+Nothing is deployed from GitHub. Deploys are `sitesignals deploy` or `npx wrangler deploy` by the deployment's owner, or Workers Builds in their own Cloudflare account. An agent never runs either unless the owner asks for that deploy.

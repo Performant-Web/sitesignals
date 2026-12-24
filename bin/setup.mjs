@@ -492,7 +492,8 @@ async function run( o ) {
   project          ${ id }
   service account  ${ email }
   key file         ${ o.keyOut }${ apiKey ? `\n  API key          ${ apiKey } (the setting GOOGLE_API_KEY)` : '' }
-Next: deploy with the Deploy to Cloudflare button and paste the key when it asks: ${ DEPLOY }${ apiKey ? '\nThen, for the real-user speed data from Chrome, add the API key to the Worker as a Secret named GOOGLE_API_KEY.' : '' }
+Next: deploy with the Deploy to Cloudflare button and paste the key when it asks: ${ DEPLOY }
+  or, from a terminal signed in to Cloudflare: npx -y sitesignals deploy --login <your GitHub username> --key ${ o.keyOut }${ apiKey ? '\nThen, for the real-user speed data from Chrome, add the API key to the Worker as a Secret named GOOGLE_API_KEY.' : '' }
 To undo all of it: gcloud projects delete ${ id }` );
 	return access;
 }

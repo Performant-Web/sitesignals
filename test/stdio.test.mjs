@@ -69,7 +69,7 @@ describe( 'the package', () => {
 		const pkg = JSON.parse( readFileSync( join( ROOT, 'package.json' ), 'utf8' ) );
 		expect( pkg.name ).toBe( 'sitesignals' );
 		expect( pkg.bin ).toEqual( { sitesignals: 'bin/stdio.mjs' } );
-		expect( pkg.files ).toEqual( [ 'bin', 'dist/core' ] );
+		expect( pkg.files ).toEqual( [ 'bin', 'dist/core', 'dist/worker/workers.js', 'wrangler.jsonc' ] );
 		expect( readFileSync( BIN, 'utf8' ).startsWith( '#!/usr/bin/env node\n' ) ).toBe( true );
 		expect( () => accessSync( BIN, constants.X_OK ) ).not.toThrow();
 	} );
@@ -95,8 +95,8 @@ describe( 'the package', () => {
 		const packed = spawnSync( 'npm', [ 'pack', '--dry-run', '--json', '--ignore-scripts' ], { cwd: ROOT, encoding: 'utf8', timeout: 60_000 } );
 		expect( packed.status, packed.stderr ).toBe( 0 );
 		const files = JSON.parse( packed.stdout )[ 0 ].files.map( ( f ) => f.path );
-		expect( files ).toEqual( expect.arrayContaining( [ 'package.json', 'README.md', 'LICENSE', 'bin/stdio.mjs', 'bin/setup.mjs', 'bin/verify.mjs', 'bin/lib/verify.mjs', 'bin/lib/postmaster.mjs', 'dist/core/index.js', 'dist/core/postmaster/index.js' ] ) );
-		expect( files.filter( ( path ) => ! /^(bin\/|dist\/core\/|package\.json$|README\.md$|LICENSE$)/.test( path ) ) ).toEqual( [] );
+		expect( files ).toEqual( expect.arrayContaining( [ 'package.json', 'README.md', 'LICENSE', 'bin/stdio.mjs', 'bin/setup.mjs', 'bin/deploy.mjs', 'bin/verify.mjs', 'bin/lib/verify.mjs', 'bin/lib/postmaster.mjs', 'dist/core/index.js', 'dist/core/postmaster/index.js', 'dist/worker/workers.js', 'wrangler.jsonc' ] ) );
+		expect( files.filter( ( path ) => ! /^(bin\/|dist\/core\/|dist\/worker\/workers\.js$|wrangler\.jsonc$|package\.json$|README\.md$|LICENSE$)/.test( path ) ) ).toEqual( [] );
 		// No source, test, workflow, settings or key file.
 		expect( files.filter( ( path ) => /^(src|test|site|docs|\.github)\/|\.dev\.vars|key.*\.json$|\.env/.test( path ) ) ).toEqual( [] );
 	} );
