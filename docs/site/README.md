@@ -1,6 +1,6 @@
-# Draft copy for sitesignals.app
+# The words of sitesignals.app
 
-Draft words for the site outlined in [#19](https://github.com/Performant-Web/sitesignals/issues/19). Nothing here is published or built. One file per page; the first lines of each are its `title` and `description`.
+The words for the site outlined in [#19](https://github.com/Performant-Web/sitesignals/issues/19). [site/](../../site/README.md) builds the pages from these files. Nothing is live yet. One file per page; the first lines of each are its `title` and `description`.
 
 | Page | File |
 |---|---|
@@ -10,7 +10,7 @@ Draft words for the site outlined in [#19](https://github.com/Performant-Web/sit
 | Security and privacy | [security.md](security.md) |
 | FAQ | [faq.md](faq.md) |
 
-**Not drafted:** Capabilities, which #19 suggests generating from the tools' own descriptions so it cannot drift, and the changelog, which comes from GitHub releases.
+**Not here:** Capabilities, which the build makes from the Modules section of the main README and the tools' own fields, and the changelog, which waits for the first GitHub release.
 
 **Before any of this goes live**
 
