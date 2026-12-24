@@ -1,0 +1,11 @@
+// The site at sitesignals.app: static files only, no Worker code. It is not
+// part of anyone's own sitesignals server, which is ../wrangler.jsonc.
+// How to build and deploy: README.md in this folder.
+{
+	"$schema": "../node_modules/wrangler/config-schema.json",
+	"name": "sitesignals-site",
+	"compatibility_date": "2026-12-01",
+	"workers_dev": true,
+	"preview_urls": false,
+	"assets": { "directory": "./dist", "not_found_handling": "404-page" }
+}

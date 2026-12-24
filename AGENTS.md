@@ -41,9 +41,12 @@ bin/stdio.mjs             the local entry: stdio, reads its settings from the en
 bin/setup.mjs             sitesignals setup: the Google side through gcloud (project, APIs, account, key)
 bin/lib/verify.mjs        the service account verifies a site itself; used by verify.mjs and setup.mjs
 docs/HOSTING.md           what each host needs; turning a deployment off
+docs/site/                the words of sitesignals.app, one file per page
+site/                     builds them into static pages (site/README.md); apart from the server, and no part of a deployment
 test/core/, test/server/  Vitest inside workerd; Google and GitHub are answered by the tests
 test/stdio.test.mjs       the real program, started by the MCP SDK's client, on Node
 test/verify.test.mjs      bin/verify.mjs, run as the program it is, on Node
+test/site.test.mjs        the site as built: links, one h1, no scripts, every tool on Capabilities
 test/setup.test.mjs       bin/setup.mjs, with the fake gcloud in test/fixtures/bin first on PATH
 wrangler.jsonc            the Workers settings, the same for every deployment
 ```
