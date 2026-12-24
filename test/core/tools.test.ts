@@ -365,6 +365,14 @@ describe( 'the instructions', () => {
 	} );
 } );
 
+describe( 'the fields example', () => {
+	it( 'is one that fits the answer of the module\'s own tools', async () => {
+		const { modules } = await setup( [], { modules: EVERY_MODULE } );
+		const example = ( name: string ): string => ( ( modules.flatMap( ( m ) => m.tools ).find( ( t ) => t.name === name )!.inputSchema.properties as Record<string, { description: string }> ).fields!.description.match( /for example (\S+)\. Left out/ ) ?? [] )[ 1 ] ?? '';
+		expect( [ 'search_analytics', 'ga4_run_report', 'postmaster_query_stats', 'postmaster_compliance_status', 'crux_query' ].map( example ) ).toEqual( [ 'rows(keys,clicks)', 'rowCount,rows(metricValues)', 'domainStats(metric,date,value)', 'complianceData(rowData)', 'record(metrics)' ] );
+	} );
+} );
+
 describe( 'tool names', () => {
 	// search-console came first and keeps its plain names; core has the one
 	// tool that belongs to no product.
@@ -561,6 +569,8 @@ describe( 'compare_periods', () => {
 			{ startDate: '2026-10-16', endDate: '2026-11-12', dimensions: [ 'query' ], type: 'web', rowLimit: 250 },
 		] );
 		expect( result ).toMatchObject( { dimensions: [ 'query' ], current: { startDate: '2026-11-13', endDate: '2026-12-10' }, previous: { startDate: '2026-10-16', endDate: '2026-11-12' } } );
+		// The rows read from each period, added up.
+		expect( result.totals ).toEqual( { current: { clicks: 12, impressions: 120 }, previous: { clicks: 6, impressions: 120 } } );
 		expect( result.rows ).toEqual( [
 			{ keys: [ 'wp cron' ], current: { clicks: 10, impressions: 100, ctr: 0.1, position: 4 }, previous: { clicks: 6, impressions: 120, ctr: 0.05, position: 6 }, change: { clicks: 4, impressions: -20, ctr: 0.05, position: -2 } },
 			{ keys: [ 'new query' ], current: { clicks: 2, impressions: 20, ctr: 0.1, position: 9 }, previous: null, change: { clicks: 2, impressions: 20, ctr: null, position: null } },
@@ -687,6 +697,14 @@ describe( 'top_movers', () => {
 		expect( result.up.map( ( r ) => [ r.keys[ 0 ], r.change.clicks ] ) ).toEqual( [ [ '/a', 40 ] ] );
 		expect( result.down.map( ( r ) => [ r.keys[ 0 ], r.change.clicks ] ) ).toEqual( [ [ '/gone', -20 ], [ '/b', -8 ] ] );
 		expect( queries( net ).every( ( q ) => JSON.stringify( q.dimensions ) === '["page"]' && q.rowLimit === 1000 && q.type === 'web' ) ).toBe( true );
+	} );
+
+	it( 'says in totals when a period had no data, so empty lists are not read as no change', async () => {
+		const { call } = await setup( [ [ 'searchAnalytics/query', ( c ) => json( ( c.body as { endDate: string } ).endDate === '2026-12-10' ? { rows: [ { keys: [ '/a' ], clicks: 0, impressions: 72, ctr: 0, position: 57 } ] } : {} ) ] ] );
+		const byClicks = data( await call( 'top_movers', { siteUrl: SITE } ) );
+		expect( byClicks ).toMatchObject( { up: [], down: [], totals: { current: { clicks: 0, impressions: 72 }, previous: { clicks: 0, impressions: 0 } } } );
+		const byImpressions = data( await call( 'top_movers', { siteUrl: SITE, metric: 'impressions' } ) ) as { up: { keys: string[] }[] };
+		expect( byImpressions.up.map( ( r ) => r.keys[ 0 ] ) ).toEqual( [ '/a' ] );
 	} );
 
 	it( 'takes the dimension, days, end date, metric and limit it was given', async () => {

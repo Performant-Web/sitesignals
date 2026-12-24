@@ -75,6 +75,12 @@ export function compareRows( current: SearchAnalyticsRow[], previous: SearchAnal
 	} );
 }
 
+// Clicks and impressions added up over the rows read from each period.
+export function totals( current: SearchAnalyticsRow[], previous: SearchAnalyticsRow[] ): Record<'current' | 'previous', { clicks: number; impressions: number }> {
+	const sum = ( rows: SearchAnalyticsRow[] ): { clicks: number; impressions: number } => rows.reduce( ( t, row ) => ( { clicks: t.clicks + row.clicks, impressions: t.impressions + row.impressions } ), { clicks: 0, impressions: 0 } );
+	return { current: sum( current ), previous: sum( previous ) };
+}
+
 // The biggest gains and the biggest losses in one metric. A row that did not
 // change is in neither list.
 export function movers( rows: Compared[], metric: 'clicks' | 'impressions', limit: number ): { up: Compared[]; down: Compared[] } {

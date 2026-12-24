@@ -112,6 +112,26 @@ describe( 'pagespeed_run', () => {
 		expect( Object.keys( answer.lighthouseResult.audits[ 'unused-javascript' ] ) ).toEqual( AUDIT );
 	} );
 
+	it( 'keeps the details of the audits named in details, and of no other', async () => {
+		const { net, call } = await setup( [ [ 'runPagespeed', json( FULL ) ] ] );
+		const answer = JSON.parse( text( await call( { url: 'https://example.com/', details: [ 'unused-javascript', 'no-such-audit' ] } ) ) ) as typeof FULL;
+		expect( answer.lighthouseResult.audits[ 'unused-javascript' ] ).toEqual( { id: 'unused-javascript', title: 'Reduce unused JavaScript', score: 0.5, scoreDisplayMode: 'metricSavings', displayValue: 'Est savings of 120 KiB', numericValue: 450, numericUnit: 'millisecond', metricSavings: { LCP: 450, FCP: 0 }, details: FULL.lighthouseResult.audits[ 'unused-javascript' ].details } );
+		expect( answer.lighthouseResult.audits[ 'final-screenshot' ] ).not.toHaveProperty( 'details' );
+		expect( Object.keys( answer.lighthouseResult.audits ) ).toEqual( [ 'unused-javascript', 'final-screenshot' ] );
+		// It is the tool's own argument: Google is not sent it.
+		expect( sent( net ) ).toEqual( [ [ 'url', 'https://example.com/' ] ] );
+	} );
+
+	it.each( [
+		[ { details: 'unused-javascript' }, /^Refused\. details: must be a list of audit ids/ ],
+		[ { details: [ '' ] }, /^Refused\. details\[0\]: required, a non-empty string/ ],
+		[ { details: [ 'unused-javascript' ], fields: '*' }, /^Refused\. details: only with the compact answer, so leave fields out/ ],
+	] as [ Record<string, unknown>, RegExp ][] )( 'refuses %j, before anything is fetched', async ( args, message ) => {
+		const { net, call } = await setup();
+		expect( text( await call( { url: 'https://example.com/', ...args } ) ) ).toMatch( message );
+		expect( net.calls ).toHaveLength( 0 );
+	} );
+
 	it( 'returns Google\'s answer as it came with "*" or a selector', async () => {
 		const { call } = await setup( [ [ 'runPagespeed', json( FULL ) ] ] );
 		expect( JSON.parse( text( await call( { url: 'https://example.com/', fields: '*' } ) ) ) ).toEqual( FULL );
@@ -169,7 +189,7 @@ describe( 'pagespeed and the sign-in', () => {
 
 	it( 'says in access that the data is public, with or without an API key', async () => {
 		for ( const key of [ undefined, KEY ] ) {
-			expect( await ( await setup( [], key ) ).modules[ 0 ]!.access() ).toEqual( { resource: null, canRead: [], note: 'Public data: any URL.' } );
+			expect( await ( await setup( [], key ) ).modules[ 0 ]!.access() ).toEqual( { resource: null, canRead: [ 'any public URL' ], note: 'Public data: nothing to add.' } );
 		}
 	} );
 } );

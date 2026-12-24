@@ -28,7 +28,7 @@ export function cruxModule( { apiKey, fetcher }: ModuleDeps ): Module {
 			}
 			return undefined;
 		},
-		access: () => Promise.resolve( { resource: null, canRead: [], note: 'Public data: any origin or URL.' } ),
+		access: () => Promise.resolve( { resource: null, canRead: [ 'any public origin or URL' ], note: 'Public data: nothing to add.' } ),
 		lastStatus: () => api.lastStatus,
 		resetStatus: () => {
 			api.lastStatus = 0;

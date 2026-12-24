@@ -251,7 +251,7 @@ Runs Lighthouse on any URL through Google's PageSpeed Insights, as the [PageSpee
 
 It takes `url`, `strategy` (`MOBILE` or `DESKTOP`), `category` (one or a list: `PERFORMANCE`, `ACCESSIBILITY`, `BEST_PRACTICES`, `SEO`, `AGENTIC_BROWSING`), `locale` and Google's other fields, sent as given.
 
-**The one answer this project trims by default.** Google's full answer is about 800 kilobytes (screenshots, every audit's details), more than a client takes from one tool call, and Google's own selector cannot reach inside an audit. So when `fields` is left out, the tool keeps the compact part of the answer: the real-user data, each category's score, and each audit's title, score, displayed value and `metricSavings`, Lighthouse's estimate of what fixing it would save. Nothing is renamed or added. `fields: "*"` returns everything, and any other selector is sent to Google as given.
+**The one answer this project trims by default.** Google's full answer is about 800 kilobytes (screenshots, every audit's details), more than a client takes from one tool call, and Google's own selector cannot reach inside an audit. So when `fields` is left out, the tool keeps the compact part of the answer: the real-user data, each category's score, and each audit's title, score, displayed value and `metricSavings`, Lighthouse's estimate of what fixing it would save. Nothing is renamed or added. `details`, the tool's one argument that is not Google's, names audits whose details are kept too: the files or requests behind a verdict. `fields: "*"` returns everything, and any other selector is sent to Google as given.
 
 **Limits:** a run takes 10 to 60 seconds. Google plans to stop including the real-user data in this answer; `crux` is the lasting source for it.
 

@@ -5,7 +5,7 @@
 
 import type { Caller } from '../google.js';
 import { withFields } from '../google.js';
-import { InvalidInput, fieldsProperty, httpUrl, known, recipeText, selector, text, type Recipe, type Tool } from '../tool.js';
+import { InvalidInput, fieldsOf, httpUrl, known, recipeText, selector, text, type Recipe, type Tool } from '../tool.js';
 
 const RECORDS = 'https://chromeuxreport.googleapis.com/v1/records';
 
@@ -16,7 +16,7 @@ const PROPERTIES: Record<string, Record<string, unknown>> = {
 	metrics: { type: 'array', items: { type: 'string' }, description: 'Which metrics to return, by Chrome\'s names: largest_contentful_paint, interaction_to_next_paint, cumulative_layout_shift, first_contentful_paint, experimental_time_to_first_byte, round_trip_time, form_factors, navigation_types, and the LCP parts (largest_contentful_paint_resource_type, largest_contentful_paint_image_time_to_first_byte, …_resource_load_delay, …_resource_load_duration, …_element_render_delay). Left out: every metric there is data for. Sent as given; Chrome adds metrics over time.' },
 	effectiveConnectionType: { type: 'string', description: 'The network: offline, slow-2G, 2G, 3G or 4G. Left out: all connections together. Sent as given.' },
 	collectionPeriodCount: { type: 'integer', description: 'How many weekly periods to return, each covering the 28 days before it: Google takes 1 to 40, and its default is 25.' },
-	fields: fieldsProperty,
+	fields: fieldsOf( 'record(metrics)' ),
 };
 
 // One request body: every field as given, after its shape is checked.
