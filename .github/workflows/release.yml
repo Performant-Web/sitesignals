@@ -37,6 +37,8 @@ jobs:
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
+          # Nothing from a cache goes into what is published.
+          package-manager-cache: false
       - name: The tag is v and the version
         env:
           TAG: ${{ github.event.release.tag_name }}
