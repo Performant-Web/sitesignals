@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { forgetTokens } from '../../src/core/google.js';
-import { AVAILABLE, callTool, loadModules, type CallLog, type Module, type Registry } from '../../src/core/index.js';
+import { AVAILABLE, callTool, instructions, loadModules, QUESTIONS, recipeText, type CallLog, type Module, type Registry } from '../../src/core/index.js';
 import { forgetProperties } from '../../src/core/ga4/client.js';
 import { forgetSites } from '../../src/core/search-console/client.js';
 import { searchAnalyticsBody } from '../../src/core/search-console/tools.js';
@@ -23,7 +23,7 @@ type Result = Awaited<ReturnType<typeof callTool>>;
 async function setup( routes: Parameters<typeof fakeFetch>[ 0 ] = [], settings: { allowWrites?: string | boolean; modules?: string; apiKey?: string } = {}, registry?: Registry ): Promise<{ net: FakeFetch; logs: CallLog[]; modules: Module[]; names: string[]; schemas: Record<string, unknown>[]; call: ( name: string, args: Record<string, unknown> ) => Promise<Result> }> {
 	// Routes given by a test come first, so one can answer for sites.list itself.
 	const net = fakeFetch( [ [ 'oauth2.googleapis.com/token', googleToken() ], ...routes, [ SITES_ROUTE, sitesList() ], [ SUMMARIES_ROUTE, accountSummaries() ] ] );
-	const modules = loadModules( { serviceAccountKey: await serviceAccountKey(), fetcher: net.fetch, apiKey: 'test-api-key', ...settings }, registry );
+	const modules = loadModules( { serviceAccountKey: await serviceAccountKey(), fetcher: net.fetch, apiKey: 'test-api-key', modules: 'search-console', ...settings }, registry );
 	const logs: CallLog[] = [];
 	const tools = modules.flatMap( ( m ) => m.tools );
 	return { net, logs, modules, names: tools.map( ( t ) => t.name ), schemas: tools.map( ( t ) => t.inputSchema ), call: ( name, args ) => callTool( name, args, { modules, login: 'octocat', log: ( l ) => logs.push( l ), now: () => NOW } ) };
@@ -299,6 +299,63 @@ describe( 'what the agent is sent', () => {
 	} );
 } );
 
+describe( 'recipes', () => {
+	const RESOURCE: Record<string, Record<string, unknown>> = { 'search-console': { siteUrl: SITE }, ga4: { property: 'properties/123456' } };
+
+	it( 'are there for every module that answers a question, in the description of their tool', async () => {
+		const { modules } = await setup( [], { modules: EVERY_MODULE } );
+		for ( const module of modules.filter( ( m ) => m.question ) ) {
+			expect( module.recipes?.length, module.name ).toBeGreaterThan( 0 );
+			for ( const { tool } of module.recipes! ) {
+				expect( module.tools.find( ( t ) => t.name === tool )?.description, tool ).toContain( recipeText( module.recipes!, tool ) );
+			}
+		}
+	} );
+
+	it( 'each run through their tool, and Google is sent what they say', async () => {
+		const { net, modules, call } = await setup( [ [ 'googleapis.com/webmasters/v3/sites/', json( {} ) ], [ 'analyticsdata.googleapis.com', json( {} ) ], [ 'chromeuxreport.googleapis.com', json( {} ) ], [ 'pagespeedonline.googleapis.com', json( {} ) ] ], { modules: EVERY_MODULE } );
+		for ( const module of modules ) {
+			for ( const { ask, tool, args } of module.recipes ?? [] ) {
+				net.calls.length = 0;
+				const result = await call( tool, { ...RESOURCE[ module.name ], ...structuredClone( args ) } );
+				expect( result.isError, `${ ask }: ${ text( result ) }` ).toBeUndefined();
+				const asked = net.calls.filter( ( c ) => ! LISTS.some( ( end ) => c.url.endsWith( end ) ) );
+				expect( asked.length, ask ).toBeGreaterThan( 0 );
+				for ( const request of asked ) {
+					if ( tool === 'top_movers' ) {
+						// A convenience: its own arguments become a search_analytics request.
+						expect( request.body, ask ).toMatchObject( { dimensions: [ args.dimension ] } );
+					} else if ( request.method === 'GET' ) {
+						expect( Object.fromEntries( new URL( request.url ).searchParams ), ask ).toMatchObject( args );
+					} else {
+						expect( request.body, ask ).toMatchObject( args );
+					}
+				}
+			}
+		}
+	} );
+} );
+
+describe( 'the instructions', () => {
+	const lines = async ( modules: string | undefined, apiKey?: string ): Promise<string[]> => instructions( ( await setup( [], { modules, apiKey } ) ).modules ).split( '\n\n' )[ 0 ]!.split( '\n' );
+
+	it( 'start with the questions, each once, with the tools to call first', async () => {
+		const [ title, ...questions ] = await lines( undefined, 'test-api-key' );
+		expect( title ).toBe( 'This server answers these questions about a site:' );
+		expect( questions ).toHaveLength( 3 );
+		expect( questions[ 0 ] ).toContain( `${ QUESTIONS.searches } Start with sites, then search_analytics` );
+		expect( questions[ 1 ] ).toContain( `${ QUESTIONS.visitors } Start with ga4_properties, then ga4_run_report` );
+		expect( questions[ 2 ] ).toMatch( /^- Is our site fast .* Start with crux_query .*; then pagespeed_run / );
+	} );
+
+	it( 'list only the questions whose module is on', async () => {
+		const all = ( await lines( 'ga4' ) ).join( '\n' );
+		expect( all ).toContain( QUESTIONS.visitors );
+		expect( all ).not.toContain( QUESTIONS.searches );
+		expect( ( await lines( undefined ) ).at( -1 ) ).not.toContain( 'crux_query' );
+	} );
+} );
+
 describe( 'tool names', () => {
 	// search-console came first and keeps its plain names; core has the one
 	// tool that belongs to no product.
@@ -363,7 +420,7 @@ describe( 'fields', () => {
 } );
 
 describe( 'access', () => {
-	// ga4 is in this version and off unless MODULES names it.
+	// These tests run with MODULES=search-console, so the others are off.
 	const off = ( name: string ): Record<string, unknown> => ( { module: name, on: false, turnOn: `Add ${ name } to MODULES and deploy (hosted: MODULES in wrangler.jsonc; local: the MODULES environment variable).` } );
 	// The modules of this version that these tests leave off, in the order they are listed.
 	const OFF = [ off( 'ga4' ), off( 'crux' ), off( 'pagespeed' ) ];
@@ -705,11 +762,41 @@ describe( 'errors and the log', () => {
 } );
 
 describe( 'modules', () => {
-	it( 'loads search-console when MODULES is empty or names it, and core after it', async () => {
+	it( 'loads exactly what MODULES names, and core after it', async () => {
 		const key = await serviceAccountKey();
-		for ( const modules of [ undefined, '', 'search-console', ' search-console , search-console ' ] ) {
+		for ( const modules of [ 'search-console', ' search-console , search-console ' ] ) {
 			expect( loadModules( { serviceAccountKey: key, modules } ).map( ( m ) => m.name ) ).toEqual( [ 'search-console', 'core' ] );
 		}
+	} );
+
+	it( 'loads every module that answers a question when MODULES is left out, crux only with its key', async () => {
+		const key = await serviceAccountKey();
+		const names = ( apiKey?: string, modules?: string ): string[] => loadModules( { serviceAccountKey: key, modules, apiKey } ).map( ( m ) => m.name );
+		for ( const modules of [ undefined, '', ' , ' ] ) {
+			expect( names( undefined, modules ) ).toEqual( [ 'search-console', 'ga4', 'pagespeed', 'core' ] );
+			expect( names( 'test-api-key', modules ) ).toEqual( [ 'search-console', 'ga4', 'crux', 'pagespeed', 'core' ] );
+		}
+	} );
+
+	it( 'never has a bonus module on unless MODULES names it, and says how to add it to the others', async () => {
+		const bonus: Registry[ string ] = ( deps ) => ( { ...AVAILABLE.pagespeed!( deps ), name: 'bonus', question: undefined, tools: [] } );
+		const registry: Registry = { ...AVAILABLE, bonus };
+		const { modules, call } = await setup( [], { modules: undefined, apiKey: undefined }, registry );
+		expect( modules.map( ( m ) => m.name ) ).toEqual( [ 'search-console', 'ga4', 'pagespeed', 'core' ] );
+		expect( modules.filter( ( m ) => ! m.question ).map( ( m ) => m.name ) ).toEqual( [ 'core' ] );
+		const off = ( data( await call( 'access', {} ) ).modules as { on: boolean }[] ).filter( ( m ) => ! m.on );
+		expect( off ).toEqual( [
+			// Naming crux alone would switch the others off: the key is what it lacks.
+			{ module: 'crux', on: false, turnOn: 'Set GOOGLE_API_KEY (an API key from the same Cloud project, restricted to the Chrome UX Report API): crux is then on.' },
+			{ module: 'bonus', on: false, turnOn: 'Set MODULES to search-console,ga4,pagespeed,bonus and deploy (hosted: MODULES in wrangler.jsonc; local: the MODULES environment variable).' },
+		] );
+		expect( ( await setup( [], { modules: 'search-console,bonus' }, registry ) ).modules.map( ( m ) => m.name ) ).toEqual( [ 'search-console', 'bonus', 'core' ] );
+	} );
+
+	it( 'says that crux needs the key too, when MODULES is set and has neither', async () => {
+		const { call } = await setup( [], { apiKey: undefined } );
+		const crux = ( data( await call( 'access', {} ) ).modules as { module: string; turnOn?: string }[] ).find( ( m ) => m.module === 'crux' )!;
+		expect( crux.turnOn ).toMatch( /^Add crux to MODULES and deploy .* It also needs GOOGLE_API_KEY/ );
 	} );
 
 	it( 'does not take core, or a property of every object, as a module name', async () => {
@@ -720,8 +807,8 @@ describe( 'modules', () => {
 	} );
 
 	it( 'gives every module a sentence for the consent page, core excepted', async () => {
-		const modules = loadModules( { serviceAccountKey: await serviceAccountKey() } );
-		expect( modules.map( ( m ) => [ m.name, Boolean( m.consent ) ] ) ).toEqual( [ [ 'search-console', true ], [ 'core', false ] ] );
+		const modules = loadModules( { serviceAccountKey: await serviceAccountKey(), modules: EVERY_MODULE, apiKey: 'test-api-key' } );
+		expect( modules.filter( ( m ) => ! m.consent ).map( ( m ) => m.name ) ).toEqual( [ 'core' ] );
 	} );
 
 	it( 'says which module this version does not have', async () => {

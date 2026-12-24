@@ -31,6 +31,10 @@ export const APIS = {
 	pagespeed: [ 'pagespeedonline.googleapis.com', 'apikeys.googleapis.com' ],
 };
 
+// What --modules means when it is left out: the modules a deployment has on
+// when MODULES is left out and GOOGLE_API_KEY is set. A test compares the two.
+export const DEFAULT_MODULES = [ 'search-console', 'ga4', 'crux', 'pagespeed' ];
+
 // The modules that use the API key, and the APIs the key is restricted to.
 const KEYED = [ 'crux', 'pagespeed' ];
 const KEY_TARGETS = [ 'chromeuxreport.googleapis.com', 'pagespeedonline.googleapis.com' ];
@@ -55,9 +59,9 @@ Usage: sitesignals setup [options]
   --url <https://…/>    or a URL-prefix property
   --project <id>        the Cloud project; used if it exists, created if not
                         (default: the one in the key file, or a new sitesignals-xxxxxx)
-  --modules <a,b>       which modules' APIs to enable (default search-console; known: ${ Object.keys( APIS ).join( ', ' ) })
+  --modules <a,b>       which modules' APIs to enable (default ${ DEFAULT_MODULES.join( ',' ) })
   --key-out <path>      where the key file goes (default ./sitesignals-key.json)
-                        (with crux, the API key goes beside it, in ${ API_KEY_FILE })
+                        (with crux or pagespeed, an API key goes beside it, in ${ API_KEY_FILE })
   --wait <seconds>      how long to keep trying the verification (default 300; 0 tries once)
   --dry-run             print each gcloud command and run none
   --help
@@ -115,7 +119,7 @@ function options( argv ) {
 	if ( o.url !== undefined && ! /^https?:\/\/[^/\s]+\/(\S*\/)?$/.test( o.url ) ) {
 		throw new Stop( `--url: ${ JSON.stringify( o.url ) } is not a URL-prefix property. Write it as Search Console does, ending in /: https://example.com/.` );
 	}
-	o.modules = ( o.modules ?? 'search-console' ).split( ',' ).map( ( m ) => m.trim() ).filter( Boolean );
+	o.modules = ( o.modules ?? DEFAULT_MODULES.join( ',' ) ).split( ',' ).map( ( m ) => m.trim() ).filter( Boolean );
 	const unknown = o.modules.find( ( m ) => ! APIS[ m ] );
 	if ( unknown !== undefined || ! o.modules.length ) {
 		throw new Stop( `--modules: unknown module ${ JSON.stringify( unknown ?? '' ) }. Modules: ${ Object.keys( APIS ).join( ', ' ) }.` );
@@ -296,7 +300,7 @@ async function core() {
 }
 
 // The key, from this machine to the person, without showing it.
-// The API key, for crux: made once, with a fixed id so a second run finds it,
+// The API key, for crux and pagespeed: made once, with a fixed id so a second run finds it,
 // restricted to the two APIs that take it. Its string is in what gcloud
 // answers, so neither command's output is shown; the string goes to a file.
 async function apiKeyFile( o, id ) {
@@ -400,10 +404,11 @@ async function run( o ) {
 	if ( o.modules.includes( 'ga4' ) ) {
 		// Adding a user takes the person's own Google Analytics access, which
 		// gcloud's sign-in does not carry, so this step is theirs.
-		say( `\nGoogle Analytics access: in Google Analytics, open Admin, then Property access management, then Add users, and add ${ email } with the role Viewer, for each GA4 property it should read (${ GA4_ADD_USER }). Then deploy with ga4 in MODULES (search-console,ga4).` );
+		say( `\nGoogle Analytics access: in Google Analytics, open Admin, then Property access management, then Add users, and add ${ email } with the role Viewer, for each GA4 property it should read (${ GA4_ADD_USER }). Until then the ga4 tools answer that they can read nothing.` );
 	}
-	const apiKey = o.modules.some( ( m ) => KEYED.includes( m ) ) ? await apiKeyFile( o, id ) : undefined;
+	// The key file first: a problem with the API key must not keep it back.
 	await handOver( o.keyOut );
+	const apiKey = o.modules.some( ( m ) => KEYED.includes( m ) ) ? await apiKeyFile( o, id ) : undefined;
 	if ( apiKey ) {
 		await handOver( apiKey );
 	}
@@ -412,7 +417,7 @@ async function run( o ) {
   project          ${ id }
   service account  ${ email }
   key file         ${ o.keyOut }${ apiKey ? `\n  API key          ${ apiKey } (the setting GOOGLE_API_KEY)` : '' }
-Next: deploy with the Deploy to Cloudflare button and paste the key when it asks: ${ DEPLOY }
+Next: deploy with the Deploy to Cloudflare button and paste the key when it asks: ${ DEPLOY }${ apiKey ? '\nThen, for the speed questions, add the API key to the Worker as a Secret named GOOGLE_API_KEY.' : '' }
 To undo all of it: gcloud projects delete ${ id }` );
 	return access;
 }

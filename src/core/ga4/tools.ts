@@ -5,7 +5,7 @@
 // because names differ per property and Google adds new ones. Google's own
 // error says when one is wrong.
 
-import { InvalidInput, fieldsProperty, known, selector, text, type Tool } from '../tool.js';
+import { InvalidInput, fieldsProperty, known, recipeText, selector, text, type Recipe, type Tool } from '../tool.js';
 import { ADMIN, DATA, type Ga4 } from './client.js';
 
 type Kind = 'array' | 'object' | 'boolean' | 'int64' | 'int32' | 'string';
@@ -117,6 +117,15 @@ const NAMES = 'Dimension and metric names are the property\'s own: ga4_metadata 
 const QUOTA = 'Each report costs tokens from the property\'s quota (a standard property has 200,000 a day, 40,000 an hour, 14,000 an hour from one Cloud project such as this deployment\'s, and 10 requests at once); returnPropertyQuota: true shows what is left.';
 const DATES = 'Left out, with no cohortSpec, dateRanges is the last 28 days to yesterday.';
 
+const named = ( ...names: string[] ): { name: string }[] => names.map( ( name ) => ( { name } ) );
+export const RECIPES: Recipe[] = [
+	{ ask: 'Visitors by channel', tool: 'ga4_run_report', args: { dimensions: named( 'sessionDefaultChannelGroup' ), metrics: named( 'sessions', 'totalUsers', 'newUsers', 'engagementRate', 'keyEvents', 'sessionKeyEventRate' ) } },
+	{ ask: 'Campaigns', tool: 'ga4_run_report', args: { dimensions: named( 'sessionCampaignName', 'sessionSourceMedium' ), metrics: named( 'sessions', 'keyEvents', 'totalRevenue' ) } },
+	{ ask: 'Landing pages', tool: 'ga4_run_report', args: { dimensions: named( 'landingPagePlusQueryString' ), metrics: named( 'sessions', 'engagementRate', 'keyEvents' ) } },
+	{ ask: 'Which conversions', tool: 'ga4_run_report', args: { dimensions: named( 'eventName' ), metrics: named( 'keyEvents', 'eventCount' ) }, note: 'ga4_key_events lists what the property counts as one' },
+	{ ask: 'Against the period before, add', tool: 'ga4_run_report', args: { dateRanges: [ { startDate: '28daysAgo', endDate: 'yesterday' }, { startDate: '56daysAgo', endDate: '29daysAgo' } ] } },
+];
+
 interface Spec {
 	name: string;
 	description: string;
@@ -129,7 +138,7 @@ interface Spec {
 
 const SPECS: Spec[] = [
 	{ name: 'ga4_run_report', what: 'properties.runReport', method: 'POST', base: `${ DATA }/v1beta`, path: ':runReport', fields: REPORT,
-		description: `A GA4 report (Data API runReport): the metrics, by the dimensions, for the date ranges, filtered and ordered as asked. The fields are the API's own request body. ${ DATES } ${ NAMES } ${ QUOTA }` },
+		description: `A GA4 report (Data API runReport): the metrics, by the dimensions, for the date ranges, filtered and ordered as asked. ${ recipeText( RECIPES, 'ga4_run_report' ) } The fields are the API's own request body. ${ DATES } ${ NAMES } ${ QUOTA }` },
 	{ name: 'ga4_run_realtime_report', what: 'properties.runRealtimeReport', method: 'POST', base: `${ DATA }/v1beta`, path: ':runRealtimeReport', fields: REALTIME,
 		description: `GA4 realtime numbers (Data API runRealtimeReport): the last 30 minutes by default (60 on a 360 property). It takes its own, shorter list of dimensions and metrics (Google's Realtime API schema, not what ga4_metadata lists); Google's error names one it does not take. Values are sent as given.` },
 	{ name: 'ga4_check_compatibility', what: 'properties.checkCompatibility', method: 'POST', base: `${ DATA }/v1beta`, path: ':checkCompatibility', fields: COMPATIBILITY,

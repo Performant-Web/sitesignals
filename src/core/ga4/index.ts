@@ -3,14 +3,16 @@
 // at Google.
 
 import { GoogleError } from '../google.js';
-import type { Module, ModuleDeps } from '../tool.js';
+import { QUESTIONS, type Module, type ModuleDeps } from '../tool.js';
 import { ga4 } from './client.js';
-import { tools } from './tools.js';
+import { RECIPES, tools } from './tools.js';
 
 export function ga4Module( { credential, fetcher }: ModuleDeps ): Module {
 	const client = ga4( { credential, fetcher } );
 	return {
 		name: 'ga4',
+		question: { ask: QUESTIONS.visitors, first: 'ga4_properties, then ga4_run_report (its description has the usual reports)' },
+		recipes: RECIPES,
 		instructions: 'Google Analytics 4. Call ga4_properties first: it lists the properties this deployment can read, and every other ga4 tool takes one of them as property (properties/123456). ga4_metadata lists a property\'s dimensions and metrics, its custom ones included; ga4_check_compatibility says which can be combined. The report tools take the Data API\'s own request fields and send them as given. Quota, per standard property: 200,000 tokens a day, 40,000 an hour, 14,000 an hour from this deployment\'s Cloud project, 10 requests at once; returnPropertyQuota: true on a report shows what is left.',
 		consent: 'It will be able to read Google Analytics for every GA4 property this server\'s Google service account has been added to: reports, realtime numbers and which events it counts as key events. Nothing is changed.',
 		tools: tools( client ),

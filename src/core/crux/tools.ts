@@ -5,7 +5,7 @@
 
 import type { Caller } from '../google.js';
 import { withFields } from '../google.js';
-import { InvalidInput, fieldsProperty, httpUrl, known, selector, text, type Tool } from '../tool.js';
+import { InvalidInput, fieldsProperty, httpUrl, known, recipeText, selector, text, type Recipe, type Tool } from '../tool.js';
 
 const RECORDS = 'https://chromeuxreport.googleapis.com/v1/records';
 
@@ -52,10 +52,16 @@ const schema = ( fields: string[] ): Record<string, unknown> => ( {
 
 const ABOUT = 'Chrome\'s real-user data: what people using Chrome actually experienced on the page or site, at the 75th percentile and as good, needs-improvement and poor shares. Google has data only for pages and origins with enough Chrome traffic; for others it answers 404, and the origin often has data where a page does not.';
 
+// Google's thresholds: https://web.dev/articles/defining-core-web-vitals-thresholds
+export const RECIPES: Recipe[] = [
+	{ ask: 'Is the site fast for real users', tool: 'crux_query', args: { origin: 'https://example.com' }, note: 'read each metric\'s percentiles.p75; Google calls it good up to LCP 2,500 ms, INP 200 ms and CLS 0.1, and poor above 4,000 ms, 500 ms and 0.25: web.dev/articles/defining-core-web-vitals-thresholds' },
+	{ ask: 'Is it getting better or worse', tool: 'crux_history', args: { origin: 'https://example.com' } },
+];
+
 export function tools( api: Caller ): Tool[] {
 	const method = ( name: string, path: string, what: string, fields: string[], description: string ): Tool => ( {
 		name,
-		description: `${ description } ${ ABOUT } Takes fields, Google's partial response.`,
+		description: `${ description } ${ recipeText( RECIPES, name ) } ${ ABOUT } Takes fields, Google's partial response.`,
 		inputSchema: schema( fields ),
 		run( args ) {
 			const body = request( args, fields, name );

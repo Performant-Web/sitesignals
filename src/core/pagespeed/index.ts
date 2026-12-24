@@ -3,14 +3,16 @@
 // deployment has one, and nothing otherwise.
 
 import { keyedApi } from '../google.js';
-import type { Module, ModuleDeps } from '../tool.js';
-import { tools } from './tools.js';
+import { QUESTIONS, type Module, type ModuleDeps } from '../tool.js';
+import { RECIPES, tools } from './tools.js';
 
 export function pagespeedModule( { apiKey, fetcher }: ModuleDeps ): Module {
 	const api = keyedApi( { apiKey, fetcher } );
 	const keyed = Boolean( apiKey?.trim() );
 	return {
 		name: 'pagespeed',
+		question: { ask: QUESTIONS.speed, first: 'pagespeed_run on a page, for what slows it' },
+		recipes: RECIPES,
 		instructions: 'PageSpeed Insights: pagespeed_run runs Lighthouse on any URL, not only this deployment\'s sites, and takes 10 to 60 seconds. Its answer is compact by default (scores, metrics, each audit\'s verdict); fields: "*" asks for all of it.',
 		consent: 'It will be able to run Google\'s PageSpeed Insights (Lighthouse) on any public page.',
 		tools: tools( api ),

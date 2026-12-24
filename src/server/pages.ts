@@ -89,7 +89,7 @@ export function statusPage( status: Status, origin: string ): string {
 	if ( status.state === 'settings' ) {
 		return shell( 'sitesignals: not set up yet', `<h1>This sitesignals server is not set up yet</h1>
 <p class="warn">${ escapeHtml( status.problem ) }</p>
-<p>${ where } The key and the login are set there as type Secret, or from a terminal with <code>npx wrangler secret put</code> and the setting's name. <code>MODULES</code> and <code>ALLOW_WRITES</code> are in <code>wrangler.jsonc</code>. Deploy, then reload this page.</p>` );
+<p>${ where } The key and the login are set there as type Secret, or from a terminal with <code>npx wrangler secret put</code> and the setting's name. <code>ALLOW_WRITES</code> is in <code>wrangler.jsonc</code>, and so is <code>MODULES</code> if this deployment sets it. Deploy, then reload this page.</p>` );
 	}
 	if ( status.state === 'sign-in' ) {
 		return shell( 'sitesignals: one step left', `<h1>One step left: the sign-in</h1>
