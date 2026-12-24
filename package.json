@@ -1,7 +1,7 @@
 {
   "name": "sitesignals",
-  "version": "0.2.0",
-  "description": "Every signal Google has about your site, in your AI agent: an MCP server for Google Search Console, Google Analytics and page speed, deployed to your own Cloudflare account or run locally over stdio.",
+  "version": "0.2.1",
+  "description": "Ask your AI agent what Google knows about your site. An MCP server for Google Search Console, Google Analytics 4, Gmail Postmaster Tools, the Chrome UX Report (CrUX) and PageSpeed Insights, run in your own Cloudflare account or locally over stdio.",
   "license": "MIT",
   "keywords": [
     "mcp",
@@ -10,6 +10,8 @@
     "google-analytics",
     "ga4",
     "postmaster-tools",
+    "email-deliverability",
+    "crux",
     "pagespeed",
     "core-web-vitals",
     "seo"

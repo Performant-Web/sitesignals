@@ -74,9 +74,12 @@ describe( 'the package', () => {
 		expect( () => accessSync( BIN, constants.X_OK ) ).not.toThrow();
 	} );
 
-	it( 'has one version: package.json and the server say the same', async () => {
+	it( 'has one version: package.json, the lock file and the server say the same', async () => {
 		const { VERSION } = await import( '../dist/core/index.js' );
 		expect( PACKAGE.version ).toBe( VERSION );
+		// The lock file too: an update that rewrites it must not take it back.
+		const lock = JSON.parse( readFileSync( join( ROOT, 'package-lock.json' ), 'utf8' ) );
+		expect( [ lock.version, lock.packages[ '' ].version ] ).toEqual( [ VERSION, VERSION ] );
 		expect( PACKAGE.version ).toMatch( /^\d+\.\d+\.\d+$/ );
 	} );
 
