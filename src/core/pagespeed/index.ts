@@ -21,7 +21,7 @@ export function pagespeedModule( { credential, fetcher }: ModuleDeps ): Module {
 		off: {},
 		hint: ( status ) => {
 			if ( status === 403 ) {
-				return `The PageSpeed Insights API has to be on in the Cloud project of ${ credential.email }: run sitesignals setup again (npx -y github:Performant-Web/sitesignals setup, where gcloud is signed in), or enable the API in the Cloud console.`;
+				return `The PageSpeed Insights API has to be on in the Cloud project of ${ credential.email }: run sitesignals setup again (npx -y sitesignals setup, where gcloud is signed in), or enable the API in the Cloud console.`;
 			}
 			if ( status === 429 ) {
 				return 'That is the PageSpeed Insights quota of the service account\'s Cloud project: wait before trying again.';

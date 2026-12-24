@@ -441,7 +441,7 @@ describe( 'access', () => {
 	const off = ( name: string ): Record<string, unknown> => ( { module: name, on: false, turnOn: `Add ${ name } to MODULES and deploy (hosted: MODULES in wrangler.jsonc; local: the MODULES environment variable).` } );
 	// The modules of this version that these tests leave off, in the order they are listed.
 	const OFF = [ off( 'ga4' ), off( 'postmaster' ), off( 'crux' ), off( 'pagespeed' ) ];
-	const HOW = `Make ${ SERVICE_ACCOUNT } a user of the property in Search Console (Settings, Users and permissions, Restricted). If Search Console answers "email not found", run npx -y github:Performant-Web/sitesignals setup --domain example.com (with your domain) where gcloud is signed in, such as Google Cloud Shell: the service account verifies the site itself and becomes an owner of the property.`;
+	const HOW = `Make ${ SERVICE_ACCOUNT } a user of the property in Search Console (Settings, Users and permissions, Restricted). If Search Console answers "email not found", run npx -y sitesignals setup --domain example.com (with your domain) where gcloud is signed in, such as Google Cloud Shell: the service account verifies the site itself and becomes an owner of the property.`;
 
 	it( 'says what each module can read, asked of Google afresh', async () => {
 		const { net, logs, call } = await setup();

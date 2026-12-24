@@ -15,6 +15,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const ROOT = fileURLToPath( new URL( '..', import.meta.url ) );
+const PACKAGE = JSON.parse( readFileSync( join( ROOT, 'package.json' ), 'utf8' ) );
 const BIN = join( ROOT, 'bin/stdio.mjs' );
 const FAKE = join( ROOT, 'test/fixtures/fake-google.mjs' );
 const SEARCH_CONSOLE_TOOLS = [ 'sites', 'search_analytics', 'compare_periods', 'page_history', 'top_movers', 'inspect_url', 'sitemaps_list', 'sitemaps_submit' ];
@@ -72,12 +73,36 @@ describe( 'the package', () => {
 		expect( readFileSync( BIN, 'utf8' ).startsWith( '#!/usr/bin/env node\n' ) ).toBe( true );
 		expect( () => accessSync( BIN, constants.X_OK ) ).not.toThrow();
 	} );
+
+	it( 'has one version: package.json and the server say the same', async () => {
+		const { VERSION } = await import( '../dist/core/index.js' );
+		expect( PACKAGE.version ).toBe( VERSION );
+		expect( PACKAGE.version ).toMatch( /^\d+\.\d+\.\d+$/ );
+	} );
+
+	it( 'can be published: public, one runtime dependency, the repository npm checks the release against', () => {
+		expect( PACKAGE.private ).toBeUndefined();
+		expect( PACKAGE.publishConfig ).toEqual( { access: 'public' } );
+		expect( Object.keys( PACKAGE.dependencies ) ).toEqual( [ '@modelcontextprotocol/sdk' ] );
+		expect( PACKAGE.repository.url ).toBe( 'git+https://github.com/Performant-Web/sitesignals.git' );
+	} );
+
+	it( 'packs the program and the built core, and nothing else', () => {
+		// The scripts are skipped: the core was built before the tests started.
+		const packed = spawnSync( 'npm', [ 'pack', '--dry-run', '--json', '--ignore-scripts' ], { cwd: ROOT, encoding: 'utf8', timeout: 60_000 } );
+		expect( packed.status, packed.stderr ).toBe( 0 );
+		const files = JSON.parse( packed.stdout )[ 0 ].files.map( ( f ) => f.path );
+		expect( files ).toEqual( expect.arrayContaining( [ 'package.json', 'README.md', 'LICENSE', 'bin/stdio.mjs', 'bin/setup.mjs', 'bin/verify.mjs', 'bin/lib/verify.mjs', 'bin/lib/postmaster.mjs', 'dist/core/index.js', 'dist/core/postmaster/index.js' ] ) );
+		expect( files.filter( ( path ) => ! /^(bin\/|dist\/core\/|package\.json$|README\.md$|LICENSE$)/.test( path ) ) ).toEqual( [] );
+		// No source, test, workflow, settings or key file.
+		expect( files.filter( ( path ) => /^(src|test|site|docs|\.github)\/|\.dev\.vars|key.*\.json$|\.env/.test( path ) ) ).toEqual( [] );
+	} );
 } );
 
 describe( 'sitesignals over stdio', () => {
 	it( 'reads the key from a file path, lists the tools and answers a call', async () => {
 		const { client, stderr } = await start( { GOOGLE_SERVICE_ACCOUNT_KEY: keyFile } );
-		expect( client.getServerVersion() ).toMatchObject( { name: 'sitesignals', version: '0.1.0' } );
+		expect( client.getServerVersion() ).toMatchObject( { name: 'sitesignals', version: PACKAGE.version } );
 		expect( client.getInstructions() ).toMatch( /Call sites first/ );
 		// The questions it starts with are the README's, word for word.
 		const questions = client.getInstructions().split( '\n\n' )[ 0 ].split( '\n' ).slice( 1 ).map( ( line ) => line.slice( 2, line.indexOf( '?' ) + 1 ) );
@@ -231,7 +256,7 @@ describe( 'sitesignals started wrongly', () => {
 	} );
 
 	it( 'answers --version and --help without a key', () => {
-		expect( run( [ '--version' ], {} ) ).toMatchObject( { status: 0, stdout: '0.1.0\n' } );
+		expect( run( [ '--version' ], {} ) ).toMatchObject( { status: 0, stdout: `${ PACKAGE.version }\n` } );
 		const help = run( [ '--help' ], {} );
 		expect( help.status ).toBe( 0 );
 		expect( help.stdout ).toMatch( /GOOGLE_SERVICE_ACCOUNT_KEY {3}required/ );

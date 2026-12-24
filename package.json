@@ -1,9 +1,21 @@
 {
   "name": "sitesignals",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.2.0",
   "description": "Every signal Google has about your site, in your AI agent: an MCP server for Google Search Console, Google Analytics and page speed, deployed to your own Cloudflare account or run locally over stdio.",
   "license": "MIT",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "google-search-console",
+    "google-analytics",
+    "ga4",
+    "postmaster-tools",
+    "pagespeed",
+    "core-web-vitals",
+    "seo"
+  ],
+  "homepage": "https://github.com/Performant-Web/sitesignals#readme",
+  "bugs": "https://github.com/Performant-Web/sitesignals/issues",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Performant-Web/sitesignals.git"
@@ -18,6 +30,9 @@
   ],
   "engines": {
     "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "cloudflare": {
     "bindings": {
