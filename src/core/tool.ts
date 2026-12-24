@@ -149,6 +149,8 @@ export function selector( value: unknown ): string | undefined {
 	return value;
 }
 
-export const fieldsProperty = { type: 'string', description: 'Google\'s partial-response selector: only these fields of the answer come back, for example rows(keys,clicks). Left out: everything.' };
+// The example is one that fits the tool's own answer.
+export const fieldsOf = ( example: string ): { type: 'string'; description: string } => ( { type: 'string', description: `Google's partial-response selector: only these fields of the answer come back, for example ${ example }. Left out: everything.` } );
+export const fieldsProperty = fieldsOf( 'rows(keys,clicks)' );
 
 export const enumOf = ( values: string[] ): { type: 'string'; enum: string[] } => ( { type: 'string', enum: values } );

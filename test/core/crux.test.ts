@@ -28,7 +28,7 @@ describe( 'the crux tools', () => {
 		const crux = modules.find( ( m ) => m.name === 'crux' )!;
 		expect( crux.tools.map( ( t ) => t.name ) ).toEqual( [ 'crux_query', 'crux_history' ] );
 		expect( crux.tools.every( ( t ) => ! t.write && t.inputSchema.additionalProperties === false ) ).toBe( true );
-		expect( await crux.access() ).toEqual( { resource: null, canRead: [], note: 'Public data: any origin or URL.' } );
+		expect( await crux.access() ).toEqual( { resource: null, canRead: [ 'any public origin or URL' ], note: 'Public data: nothing to add.' } );
 	} );
 
 	it( 'passes every field through unchanged, values Google may not know included', async () => {

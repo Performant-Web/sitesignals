@@ -4,7 +4,7 @@
 // timeQuery (metric names, filters, dates) goes to Google as given, and
 // Google's own error says when one is wrong.
 
-import { InvalidInput, fieldsProperty, integer, known, recipeText, selector, text, type Recipe, type Tool } from '../tool.js';
+import { InvalidInput, fieldsOf, integer, known, recipeText, selector, text, type Recipe, type Tool } from '../tool.js';
 import type { Postmaster } from './client.js';
 
 const DAY = 86_400_000;
@@ -84,7 +84,7 @@ export function tools( client: Postmaster ): Tool[] {
 					aggregationGranularity: { type: 'string', description: 'DAILY, a row per day (Google\'s default), or OVERALL, one row for the whole period.' },
 					pageSize: { type: 'integer', description: 'At most this many rows on a page: Google\'s default is 10, its most 200. A daily month of one metric is about 30 rows.' },
 					pageToken: { type: 'string', description: 'The nextPageToken of the page before, for the next one.' },
-					fields: fieldsProperty,
+					fields: fieldsOf( 'domainStats(metric,date,value)' ),
 				},
 			},
 			async run( args, now ) {
@@ -98,7 +98,7 @@ export function tools( client: Postmaster ): Tool[] {
 		{
 			name: 'postmaster_compliance_status',
 			description: `${ COMPLIANCE_DESCRIPTION } Takes fields, Google's partial response.`,
-			inputSchema: { type: 'object', additionalProperties: false, required: [ 'domain' ], properties: { domain: DOMAIN, fields: fieldsProperty } },
+			inputSchema: { type: 'object', additionalProperties: false, required: [ 'domain' ], properties: { domain: DOMAIN, fields: fieldsOf( 'complianceData(rowData)' ) } },
 			async run( args ) {
 				known( args, [ 'domain', 'fields' ], 'postmaster_compliance_status' );
 				const fields = selector( args.fields );

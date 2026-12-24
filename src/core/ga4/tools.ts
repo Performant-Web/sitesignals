@@ -5,7 +5,7 @@
 // because names differ per property and Google adds new ones. Google's own
 // error says when one is wrong.
 
-import { InvalidInput, fieldsProperty, known, recipeText, selector, text, type Recipe, type Tool } from '../tool.js';
+import { InvalidInput, fieldsOf, known, recipeText, selector, text, type Recipe, type Tool } from '../tool.js';
 import { ADMIN, DATA, type Ga4 } from './client.js';
 
 type Kind = 'array' | 'object' | 'boolean' | 'int64' | 'int32' | 'string';
@@ -109,7 +109,7 @@ const schemaOf = ( fields: string[] ): Record<string, unknown> => ( {
 			const type = { array: 'array', object: 'object', boolean: 'boolean', int64: [ 'integer', 'string' ], int32: 'integer', string: 'string' }[ kind ];
 			return [ name, { type, description } ];
 		} ) ),
-		fields: fieldsProperty,
+		fields: fieldsOf( 'rowCount,rows(metricValues)' ),
 	},
 } );
 
