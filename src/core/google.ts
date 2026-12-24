@@ -155,8 +155,7 @@ export function googleApi( { credential, scope, fetcher = fetch }: { credential:
 	return api;
 }
 
-// A caller for the APIs that take an API key and no sign-in (CrUX,
-// PageSpeed). The key goes in the X-Goog-Api-Key header and never in the
+// A caller for the API that takes an API key and no sign-in (CrUX). The key goes in the X-Goog-Api-Key header and never in the
 // URL, so it cannot end up in a log line or an error message. Without a key,
 // the call goes out with none.
 export function keyedApi( { apiKey, fetcher = fetch }: { apiKey?: string; fetcher?: Fetch } ): Caller {

@@ -28,16 +28,17 @@ export const APIS = {
 	'search-console': [ 'searchconsole.googleapis.com', 'siteverification.googleapis.com' ],
 	ga4: [ 'analyticsdata.googleapis.com', 'analyticsadmin.googleapis.com' ],
 	crux: [ 'chromeuxreport.googleapis.com', 'apikeys.googleapis.com' ],
-	pagespeed: [ 'pagespeedonline.googleapis.com', 'apikeys.googleapis.com' ],
+	pagespeed: [ 'pagespeedonline.googleapis.com' ],
 };
 
 // What --modules means when it is left out: the modules a deployment has on
 // when MODULES is left out and GOOGLE_API_KEY is set. A test compares the two.
 export const DEFAULT_MODULES = [ 'search-console', 'ga4', 'crux', 'pagespeed' ];
 
-// The modules that use the API key, and the APIs the key is restricted to.
-const KEYED = [ 'crux', 'pagespeed' ];
-const KEY_TARGETS = [ 'chromeuxreport.googleapis.com', 'pagespeedonline.googleapis.com' ];
+// The module that uses the API key, and the API the key is restricted to.
+// pagespeed signs in as the service account and needs no key.
+const KEYED = [ 'crux' ];
+const KEY_TARGETS = [ 'chromeuxreport.googleapis.com' ];
 const API_KEY_FILE = 'sitesignals-api-key.txt';
 
 const ACCOUNT = 'sitesignals';
@@ -61,7 +62,7 @@ Usage: sitesignals setup [options]
                         (default: the one in the key file, or a new sitesignals-xxxxxx)
   --modules <a,b>       which modules' APIs to enable (default ${ DEFAULT_MODULES.join( ',' ) })
   --key-out <path>      where the key file goes (default ./sitesignals-key.json)
-                        (with crux or pagespeed, an API key goes beside it, in ${ API_KEY_FILE })
+                        (with crux, an API key goes beside it, in ${ API_KEY_FILE })
   --wait <seconds>      how long to keep trying the verification (default 300; 0 tries once)
   --dry-run             print each gcloud command and run none
   --help
@@ -300,8 +301,8 @@ async function core() {
 }
 
 // The key, from this machine to the person, without showing it.
-// The API key, for crux and pagespeed: made once, with a fixed id so a second run finds it,
-// restricted to the two APIs that take it. Its string is in what gcloud
+// The API key, for crux: made once, with a fixed id so a second run finds it,
+// restricted to the one API that takes it. Its string is in what gcloud
 // answers, so neither command's output is shown; the string goes to a file.
 async function apiKeyFile( o, id ) {
 	const path = join( dirname( o.keyOut ), API_KEY_FILE );
@@ -323,7 +324,7 @@ async function apiKeyFile( o, id ) {
 	}
 	await writeFile( path, `${ key.out }\n`, { mode: 0o600 } );
 	await chmod( path, 0o600 );
-	say( `API key: written to ${ path }, readable only by you, restricted to the Chrome UX Report and PageSpeed Insights APIs. It goes in the setting GOOGLE_API_KEY.` );
+	say( `API key: written to ${ path }, readable only by you, restricted to the Chrome UX Report API. It goes in the setting GOOGLE_API_KEY.` );
 	return path;
 }
 
@@ -417,7 +418,7 @@ async function run( o ) {
   project          ${ id }
   service account  ${ email }
   key file         ${ o.keyOut }${ apiKey ? `\n  API key          ${ apiKey } (the setting GOOGLE_API_KEY)` : '' }
-Next: deploy with the Deploy to Cloudflare button and paste the key when it asks: ${ DEPLOY }${ apiKey ? '\nThen, for the speed questions, add the API key to the Worker as a Secret named GOOGLE_API_KEY.' : '' }
+Next: deploy with the Deploy to Cloudflare button and paste the key when it asks: ${ DEPLOY }${ apiKey ? '\nThen, for the real-user speed data from Chrome, add the API key to the Worker as a Secret named GOOGLE_API_KEY.' : '' }
 To undo all of it: gcloud projects delete ${ id }` );
 	return access;
 }

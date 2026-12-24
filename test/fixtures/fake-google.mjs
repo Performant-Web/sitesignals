@@ -43,7 +43,11 @@ globalThis.fetch = async ( input, init = {} ) => {
 			: json( { error: { code: 403, message: 'Permission denied on the service.', status: 'PERMISSION_DENIED' } }, 403 );
 	}
 	if ( method === 'GET' && url.startsWith( 'https://pagespeedonline.googleapis.com/pagespeedonline/v5/runPagespeed?' ) ) {
-		return json( { id: new URL( url ).searchParams.get( 'url' ), lighthouseResult: { categories: { performance: { id: 'performance', score: 0.93 } } } } );
+		// As Google does: a signed-in run, and the whole answer.
+		if ( ! /^Bearer /.test( init.headers?.Authorization ?? '' ) ) {
+			return json( { error: { code: 429, message: 'Quota exceeded for quota metric \'Queries\' and limit \'Queries per day\'.', status: 'RESOURCE_EXHAUSTED' } }, 429 );
+		}
+		return json( { id: new URL( url ).searchParams.get( 'url' ), lighthouseResult: { fullPageScreenshot: { screenshot: { data: 'data:image/webp;base64,AAAA' } }, categories: { performance: { id: 'performance', score: 0.93, auditRefs: [ { id: 'unused-javascript' } ] } }, audits: { 'unused-javascript': { id: 'unused-javascript', score: 0.5, metricSavings: { LCP: 450 }, details: { items: [ { url: 'https://example.com/app.js' } ] } } } } } );
 	}
 	if ( url.endsWith( '/searchAnalytics/query' ) ) {
 		const body = JSON.parse( init.body );

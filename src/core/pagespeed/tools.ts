@@ -1,18 +1,49 @@
 // The pagespeed tool: one Lighthouse run through the PageSpeed Insights API,
 // for any URL (public data). Values are sent as given.
 //
-// The one place a default narrows Google's answer: a full answer is several
-// hundred kilobytes (screenshots, every audit's details), more than a client
-// takes from one tool call. With `fields` left out, DEFAULT_FIELDS asks
-// Google for the scores, the metrics and each audit's verdict; `fields: "*"`
-// asks for everything.
+// The one place this project trims Google's answer. A full answer is about
+// 800 kilobytes (screenshots, every audit's details), more than a client
+// takes from one tool call, and Google's `fields` selector cannot reach
+// inside an audit: the audits are a map, and it answers 400 (trial, #30). So
+// with `fields` left out the whole answer is asked for, and `compact` keeps
+// the field data, the scores and each audit's verdict and estimated savings.
+// `fields: "*"` returns everything; any other selector goes to Google as given.
 
 import type { Caller } from '../google.js';
 import { InvalidInput, httpUrl, known, recipeText, selector, text, type Recipe, type Tool } from '../tool.js';
 
 const RUN = 'https://pagespeedonline.googleapis.com/pagespeedonline/v5/runPagespeed';
 
-export const DEFAULT_FIELDS = 'id,analysisUTCTimestamp,loadingExperience,originLoadingExperience,lighthouseResult(requestedUrl,finalUrl,fetchTime,lighthouseVersion,runWarnings,runtimeError,configSettings(formFactor),categories(id,title,score),audits/*(id,title,score,scoreDisplayMode,displayValue,numericValue,numericUnit))';
+// What the compact answer keeps, by Google's names.
+const TOP = [ 'id', 'analysisUTCTimestamp', 'loadingExperience', 'originLoadingExperience' ];
+const RESULT = [ 'requestedUrl', 'finalUrl', 'fetchTime', 'lighthouseVersion', 'runWarnings', 'runtimeError' ];
+const CATEGORY = [ 'id', 'title', 'score' ];
+export const AUDIT = [ 'id', 'title', 'score', 'scoreDisplayMode', 'displayValue', 'numericValue', 'numericUnit', 'metricSavings' ];
+
+type Json = Record<string, unknown>;
+const isObject = ( value: unknown ): value is Json => typeof value === 'object' && value !== null && ! Array.isArray( value );
+const pick = ( from: Json, keys: string[] ): Json => Object.fromEntries( keys.filter( ( key ) => from[ key ] !== undefined ).map( ( key ) => [ key, from[ key ] ] ) );
+const each = ( map: unknown, keys: string[] ): Json | undefined => ( isObject( map ) ? Object.fromEntries( Object.entries( map ).map( ( [ name, value ] ) => [ name, isObject( value ) ? pick( value, keys ) : value ] ) ) : undefined );
+
+// Google's answer with the heavy parts left out. Nothing is renamed, added or reordered.
+export function compact( answer: unknown ): unknown {
+	if ( ! isObject( answer ) ) {
+		return answer;
+	}
+	const out = pick( answer, TOP );
+	const result = answer.lighthouseResult;
+	if ( isObject( result ) ) {
+		const categories = each( result.categories, CATEGORY );
+		const audits = each( result.audits, AUDIT );
+		out.lighthouseResult = {
+			...pick( result, RESULT ),
+			...( isObject( result.configSettings ) ? { configSettings: pick( result.configSettings, [ 'formFactor' ] ) } : {} ),
+			...( categories ? { categories } : {} ),
+			...( audits ? { audits } : {} ),
+		};
+	}
+	return out;
+}
 
 const FIELDS = [ 'url', 'strategy', 'category', 'locale', 'utm_campaign', 'utm_source', 'captchaToken', 'fields' ];
 const TEXT = [ 'strategy', 'locale', 'utm_campaign', 'utm_source', 'captchaToken' ];
@@ -29,18 +60,19 @@ const SCHEMA = {
 		utm_campaign: { type: 'string', description: 'Campaign name for Google\'s analytics of the API. Rarely needed.' },
 		utm_source: { type: 'string', description: 'Campaign source for Google\'s analytics of the API. Rarely needed.' },
 		captchaToken: { type: 'string', description: 'A captcha token, when Google asks for one. Rarely needed.' },
-		fields: { type: 'string', description: `Google's partial-response selector. Left out, this tool asks for a compact answer: the field data, each category's score, and each audit's id, title, score, displayValue and numericValue (${ DEFAULT_FIELDS }). "*" asks for everything, which is several hundred kilobytes with screenshots and every audit's details; or name the parts, such as lighthouseResult/audits/largest-contentful-paint-element.` },
+		fields: { type: 'string', description: `Left out, the answer is compact: the field data, each category's score, and each audit's ${ AUDIT.join( ', ' ) }. "*" returns everything Google sends, about 800 kilobytes with screenshots and every audit's details. Any other value is sent to Google as its partial-response selector, such as id,lighthouseResult/categories; Google refuses one that reaches inside an audit.` },
 	},
 };
 
 export const RECIPES: Recipe[] = [
-	{ ask: 'What slows a page', tool: 'pagespeed_run', args: { url: 'https://example.com/', strategy: 'MOBILE' }, note: 'the audits with a score below 1 are what to fix; displayValue says how much' },
-	{ ask: 'Which files one audit means', tool: 'pagespeed_run', args: { url: 'https://example.com/', strategy: 'MOBILE', fields: 'lighthouseResult/audits/unused-javascript' }, note: 'any audit\'s id' },
+	{ ask: 'What slows a page', tool: 'pagespeed_run', args: { url: 'https://example.com/', strategy: 'MOBILE' }, note: 'the audits with a score below 1 are what to fix; metricSavings is Lighthouse\'s estimate of what each fix saves (milliseconds of LCP, FCP, TBT, INP; CLS as a number), so rank by it' },
 ];
 
-const DESCRIPTION = `Runs Lighthouse on any URL through Google's PageSpeed Insights API (runPagespeed): category scores, lab metrics (LCP, CLS, TBT, Speed Index) and every audit's verdict, plus Chrome's real-user data for the page and its origin when Google has it. A run takes 10 to 60 seconds. The answer is compact unless fields asks for more: see fields. Google plans to stop including the real-user (CrUX) data in this answer, so crux_query is the lasting source for it. Without GOOGLE_API_KEY, Google may refuse the run (429). ${ recipeText( RECIPES, 'pagespeed_run' ) }`;
+const DESCRIPTION = `Runs Lighthouse on any URL through Google's PageSpeed Insights API (runPagespeed): category scores, lab metrics (LCP, CLS, TBT, Speed Index) and every audit's verdict and estimated savings, plus Chrome's real-user data for the page and its origin when Google has it. A run takes 10 to 60 seconds. The answer is compact unless fields asks for more: see fields. Google plans to stop including the real-user (CrUX) data in this answer, so crux_query is the lasting source for it. ${ recipeText( RECIPES, 'pagespeed_run' ) }`;
 
 // The query string: each field as given, category repeated once per value.
+// `fields` goes to Google only when it names a part: left out and "*" both
+// ask for the whole answer.
 export function query( args: Record<string, unknown> ): URLSearchParams {
 	known( args, FIELDS, 'pagespeed_run' );
 	const params = new URLSearchParams( { url: httpUrl( args.url, 'url' ) } );
@@ -57,9 +89,7 @@ export function query( args: Record<string, unknown> ): URLSearchParams {
 		list.forEach( ( value, i ) => params.append( 'category', text( value, Array.isArray( args.category ) ? `category[${ i }]` : 'category' ) ) );
 	}
 	const fields = selector( args.fields );
-	if ( fields === undefined ) {
-		params.set( 'fields', DEFAULT_FIELDS );
-	} else if ( fields.trim() !== '*' ) {
+	if ( fields !== undefined && fields.trim() !== '*' ) {
 		params.set( 'fields', fields );
 	}
 	return params;
@@ -70,6 +100,9 @@ export function tools( api: Caller ): Tool[] {
 		name: 'pagespeed_run',
 		description: DESCRIPTION,
 		inputSchema: SCHEMA,
-		run: ( args ) => api.call( 'GET', `${ RUN }?${ query( args ).toString() }`, 'pagespeedapi.runpagespeed' ),
+		run: async ( args ) => {
+			const answer = await api.call( 'GET', `${ RUN }?${ query( args ).toString() }`, 'pagespeedapi.runpagespeed' );
+			return args.fields === undefined ? compact( answer ) : answer;
+		},
 	} ];
 }

@@ -209,11 +209,11 @@ describe( 'bin/setup.mjs', () => {
 		expect( result.stdout ).toContain( 'https://support.google.com/analytics/answer/9305788' );
 	} );
 
-	it( 'with crux, makes an API key restricted to the two APIs and writes it, readable only by its owner, never shown', () => {
+	it( 'with crux, makes an API key restricted to its API and writes it, readable only by its owner, never shown', () => {
 		const result = run( [ '--project', ID, '--key-out', keyOut, '--modules', 'search-console,crux' ] );
 		expect( result.status, said( result ) ).toBe( 0 );
 		expect( calls().find( ( c ) => c[ 1 ] === 'enable' ) ).toEqual( [ 'services', 'enable', ...APIS, 'chromeuxreport.googleapis.com', 'apikeys.googleapis.com', `--project=${ ID }` ] );
-		expect( calls().find( ( c ) => c[ 1 ] === 'api-keys' && c[ 2 ] === 'create' ) ).toEqual( [ 'services', 'api-keys', 'create', '--key-id=sitesignals', '--display-name=sitesignals', '--api-target=service=chromeuxreport.googleapis.com', '--api-target=service=pagespeedonline.googleapis.com', `--project=${ ID }` ] );
+		expect( calls().find( ( c ) => c[ 1 ] === 'api-keys' && c[ 2 ] === 'create' ) ).toEqual( [ 'services', 'api-keys', 'create', '--key-id=sitesignals', '--display-name=sitesignals', '--api-target=service=chromeuxreport.googleapis.com', `--project=${ ID }` ] );
 		const path = join( dirname( keyOut ), 'sitesignals-api-key.txt' );
 		expect( readFileSync( path, 'utf8' ) ).toBe( 'API-KEY-MARKER-sitesignals\n' );
 		expect( statSync( path ).mode & 0o777 ).toBe( 0o600 );
@@ -236,7 +236,7 @@ describe( 'bin/setup.mjs', () => {
 		expect( readFileSync( join( dirname( keyOut ), 'sitesignals-api-key.txt' ), 'utf8' ) ).toBe( 'API-KEY-MARKER-sitesignals\n' );
 	} );
 
-	it( 'with pagespeed, turns on its API and makes the same API key', () => {
+	it( 'with pagespeed, turns on its API; the API key is made for crux alone', () => {
 		const result = run( [ '--project', ID, '--key-out', keyOut, '--modules', 'crux,pagespeed' ] );
 		expect( result.status, said( result ) ).toBe( 0 );
 		expect( calls().find( ( c ) => c[ 1 ] === 'enable' ) ).toEqual( [ 'services', 'enable', 'chromeuxreport.googleapis.com', 'apikeys.googleapis.com', 'pagespeedonline.googleapis.com', `--project=${ ID }` ] );
@@ -245,10 +245,18 @@ describe( 'bin/setup.mjs', () => {
 		expect( said( result ) ).not.toContain( 'API-KEY-MARKER' );
 	} );
 
+	it( 'with pagespeed and no crux, makes no API key', () => {
+		const result = run( [ '--project', ID, '--key-out', keyOut, '--modules', 'pagespeed' ] );
+		expect( result.status, said( result ) ).toBe( 0 );
+		expect( calls().find( ( c ) => c[ 1 ] === 'enable' ) ).toEqual( [ 'services', 'enable', 'pagespeedonline.googleapis.com', `--project=${ ID }` ] );
+		expect( calls().filter( ( c ) => c[ 1 ] === 'api-keys' ) ).toEqual( [] );
+		expect( result.stdout ).not.toContain( 'GOOGLE_API_KEY' );
+	} );
+
 	it( 'shows the API key command in a dry run with crux', () => {
 		const result = run( [ '--project', ID, '--key-out', keyOut, '--modules', 'crux', '--dry-run' ] );
 		expect( result.status, said( result ) ).toBe( 0 );
-		expect( result.stdout ).toContain( `gcloud services api-keys create --key-id=sitesignals --display-name=sitesignals --api-target=service=chromeuxreport.googleapis.com --api-target=service=pagespeedonline.googleapis.com --project=${ ID }` );
+		expect( result.stdout ).toContain( `gcloud services api-keys create --key-id=sitesignals --display-name=sitesignals --api-target=service=chromeuxreport.googleapis.com --project=${ ID }` );
 		expect( calls() ).toEqual( [] );
 	} );
 

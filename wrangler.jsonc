@@ -36,8 +36,8 @@
 	// Until they are, nobody can sign in, and the Worker's front page gives
 	// the steps with its own address filled in.
 	//
-	// One more is optional: GOOGLE_API_KEY, an API key. crux is on only with
-	// it, and Google refuses nearly every pagespeed run without it.
+	// One more is optional: GOOGLE_API_KEY, an API key. crux (Chrome's
+	// real-user speed data) is on only with it. Nothing else uses it.
 	"secrets": { "required": ["GOOGLE_SERVICE_ACCOUNT_KEY", "ALLOWED_GITHUB_LOGIN"] },
 	// No id: wrangler creates the namespace on the first deploy, and later
 	// deploys keep the one the Worker already has.

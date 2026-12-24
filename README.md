@@ -11,7 +11,7 @@ sitesignals is an MCP server that lets Claude, Claude Code, Cursor or any other 
 | 1 | **Which searches bring people to our site, and what's rising or falling?** | `search-console` | on |
 | 2 | **How many visitors, from which campaigns and channels, and did they convert?** | `ga4` | on, once the service account is added in Google Analytics |
 | 3 | **Is Gmail treating our email as spam?** | `postmaster` | not built yet: waits for a trial |
-| 4 | **Is our site fast for real users, and what slows it?** | `crux`, `pagespeed` | `pagespeed` is on and `crux` comes on with an API key; both need [the key](#optional-extras) to be useful |
+| 4 | **Is our site fast for real users, and what slows it?** | `crux`, `pagespeed` | `pagespeed` is on; `crux`, the real-user half, comes on with [an API key](#optional-extras) |
 
 Ask in your own words: the agent knows which tool answers what. A module that answers none of these would be a bonus, off until [`MODULES`](#modules) names it; there is none today.
 
@@ -92,7 +92,7 @@ The page says **One step left: the sign-in** and walks you through it, with your
 1. Create a GitHub OAuth App at [github.com/settings/applications/new](https://github.com/settings/applications/new), with the three values the page gives.
 2. Copy its Client ID, then generate a client secret and copy that too (GitHub shows it once).
 3. In Cloudflare, under your Worker's Settings, Variables and Secrets, add both as type **Secret**: `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
-4. For the speed question, add a third Secret there: `GOOGLE_API_KEY`, the text in `sitesignals-api-key.txt`. Optional; the rest works without it.
+4. For Chrome's real-user speed data, add a third Secret there: `GOOGLE_API_KEY`, the text in `sitesignals-api-key.txt`. Optional; the rest works without it, Lighthouse runs included.
 5. Reload the page. It now says **This sitesignals server is ready** and shows the address to connect: your server's address followed by `/mcp`.
 
 The OAuth App asks GitHub for no permission; when you sign in, GitHub's screen says "Public data only". Your server learns your username, and lets in only the one you named in step 2.
@@ -219,26 +219,26 @@ Both take `origin` or `url` (one of the two), `formFactor`, `metrics` and `field
 
 Runs Lighthouse on any URL through Google's PageSpeed Insights, as the [PageSpeed Insights page](https://pagespeed.web.dev/) does: public, so any site.
 
-- **APIs:** PageSpeed Insights API. `sitesignals setup` turns it on and makes the API key below.
-- **Access:** none to add. The API takes no sign-in, only the key. It sends one when the deployment has `GOOGLE_API_KEY`, and none otherwise; but Google allows very few runs without a key, or none (it refused every keyless run while this was written), so set it.
+- **APIs:** PageSpeed Insights API, in the service account's Cloud project. `sitesignals setup` turns it on.
+- **Access:** none to add, and no API key. It signs in as the service account, and a run counts against that Cloud project's quota.
 - **Google's reference:** [the PageSpeed Insights API](https://developers.google.com/speed/docs/insights/v5/get-started).
 
 | Tool | What it does |
 |---|---|
-| `pagespeed_run` | One Lighthouse run: category scores, lab metrics, each audit's verdict, and Chrome's real-user data for the page and its origin when Google has it |
+| `pagespeed_run` | One Lighthouse run: category scores, lab metrics, each audit's verdict and estimated savings, and Chrome's real-user data for the page and its origin when Google has it |
 
 It takes `url`, `strategy` (`MOBILE` or `DESKTOP`), `category` (one or a list: `PERFORMANCE`, `ACCESSIBILITY`, `BEST_PRACTICES`, `SEO`, `AGENTIC_BROWSING`), `locale` and Google's other fields, sent as given.
 
-**The one answer this project trims by default.** Google's full answer is several hundred kilobytes (screenshots, every audit's details), more than a client takes from one tool call. So when `fields` is left out, the tool asks Google for the compact part: the real-user data, each category's score, and each audit's title, score and displayed value. `fields: "*"` asks for everything, and any other selector for just that part.
+**The one answer this project trims by default.** Google's full answer is about 800 kilobytes (screenshots, every audit's details), more than a client takes from one tool call, and Google's own selector cannot reach inside an audit. So when `fields` is left out, the tool keeps the compact part of the answer: the real-user data, each category's score, and each audit's title, score, displayed value and `metricSavings`, Lighthouse's estimate of what fixing it would save. Nothing is renamed or added. `fields: "*"` returns everything, and any other selector is sent to Google as given.
 
 **Limits:** a run takes 10 to 60 seconds. Google plans to stop including the real-user data in this answer; `crux` is the lasting source for it.
 
 ### Optional extras
 
-**`GOOGLE_API_KEY`**, an API key from the same Cloud project. `crux` needs it, and `pagespeed` all but needs it; nothing else uses it.
+**`GOOGLE_API_KEY`**, an API key from the same Cloud project. Only `crux` uses it, and cannot work without it: the Chrome UX Report API takes no sign-in.
 
-- **With the setup command:** `sitesignals setup` makes a key named `sitesignals`, restricted to the Chrome UX Report and PageSpeed Insights APIs, and writes it to `sitesignals-api-key.txt` beside the key file (downloaded in Cloud Shell), without showing it.
-- **By hand:** [create an API key](https://cloud.google.com/docs/authentication/api-keys) in the project, and restrict it to the Chrome UX Report API (and the PageSpeed Insights API).
+- **With the setup command:** `sitesignals setup` makes a key named `sitesignals`, restricted to the Chrome UX Report API, and writes it to `sitesignals-api-key.txt` beside the key file (downloaded in Cloud Shell), without showing it.
+- **By hand:** [create an API key](https://cloud.google.com/docs/authentication/api-keys) in the project, and restrict it to the Chrome UX Report API.
 - **Where it goes:** hosted, as a Secret named `GOOGLE_API_KEY` in your Worker's Settings, Variables and Secrets; locally, `"GOOGLE_API_KEY": "…"` in the `env` beside the key file's path. `crux` is then on by itself, unless `MODULES` is set and leaves it out.
 
 The key goes to Google in a request header, never in an address, so it cannot end up in a log line.

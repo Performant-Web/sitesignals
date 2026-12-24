@@ -28,7 +28,7 @@ export interface AuthEnv {
 	GITHUB_CLIENT_ID?: string;
 	GITHUB_CLIENT_SECRET?: string;
 	GOOGLE_SERVICE_ACCOUNT_KEY: string;
-	// The one optional extra: an API key, for crux and pagespeed.
+	// The one optional extra: an API key, for crux.
 	GOOGLE_API_KEY?: string;
 	MODULES?: string;
 	ALLOW_WRITES?: string;
