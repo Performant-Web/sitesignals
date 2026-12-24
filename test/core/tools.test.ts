@@ -9,7 +9,7 @@ import { SERVICE_ACCOUNT, SITES, SITES_ROUTE, SUMMARIES_ROUTE, accountSummaries,
 
 const NOW = Date.parse( '2026-12-12T11:07:00Z' );
 const SITE = 'sc-domain:example.com';
-const READ_TOOLS = [ 'sites', 'search_analytics', 'compare_periods', 'page_history', 'top_movers', 'inspect_url', 'sitemaps_list', 'sitemaps_get', 'sitemaps_submit', 'site_info', 'access' ];
+const READ_TOOLS = [ 'sites', 'search_analytics', 'compare_periods', 'page_history', 'top_movers', 'inspect_url', 'sitemaps_list', 'sitemaps_submit', 'access' ];
 const EVERY_MODULE = Object.keys( AVAILABLE ).join( ',' );
 
 beforeEach( () => {
@@ -110,7 +110,7 @@ describe( 'search_analytics request body', () => {
 } );
 
 describe( 'the tools', () => {
-	it( 'are the seven API methods, sites, the three conveniences and access; sitemaps_delete is off by default', async () => {
+	it( 'are the API methods, sites, the three conveniences and access; sitemaps_delete is off by default', async () => {
 		const { names, schemas } = await setup();
 		expect( names ).toEqual( READ_TOOLS );
 		for ( const schema of schemas ) {
@@ -206,10 +206,9 @@ const site = ( args: Record<string, unknown> = {} ): Gated => ( {
 	missing: /^Refused\. siteUrl: required/,
 } );
 const GATED: Record<string, Gated> = {
-	search_analytics: site(), compare_periods: site(), top_movers: site(), site_info: site(), sitemaps_list: site(),
+	search_analytics: site(), compare_periods: site(), top_movers: site(), sitemaps_list: site(),
 	page_history: site( { page: 'https://other.com/a' } ),
 	inspect_url: site( { inspectionUrl: 'https://other.com/a' } ),
-	sitemaps_get: site( { feedpath: 'https://other.com/sitemap.xml' } ),
 	sitemaps_submit: site( { feedpath: 'https://other.com/sitemap.xml', confirm: true } ),
 	sitemaps_delete: site( { feedpath: 'https://other.com/sitemap.xml', confirm: true } ),
 };
@@ -219,12 +218,8 @@ const property = ( args: Record<string, unknown> = {} ): Gated => ( {
 	missing: /^Refused\. property: required/,
 } );
 Object.assign( GATED, Object.fromEntries( [
-	'ga4_run_report', 'ga4_run_pivot_report', 'ga4_run_realtime_report', 'ga4_run_funnel_report', 'ga4_check_compatibility', 'ga4_metadata', 'ga4_quotas',
-	'ga4_property', 'ga4_data_retention', 'ga4_data_streams', 'ga4_key_events', 'ga4_custom_dimensions', 'ga4_custom_metrics', 'ga4_google_ads_links',
-].map( ( name ) => [ name, property() ] ) ), {
-	ga4_batch_run_reports: property( { requests: [ { metrics: [ { name: 'sessions' } ] } ] } ),
-	ga4_batch_run_pivot_reports: property( { requests: [ { metrics: [ { name: 'sessions' } ] } ] } ),
-} );
+	'ga4_run_report', 'ga4_run_realtime_report', 'ga4_check_compatibility', 'ga4_metadata', 'ga4_key_events',
+].map( ( name ) => [ name, property() ] ) ) );
 const UNGATED: Record<string, 'lists' | 'public'> = { sites: 'lists', access: 'lists', ga4_properties: 'lists', crux_query: 'public', crux_history: 'public', pagespeed_run: 'public' };
 // What may be fetched while refusing: the sign-in, and each module's own list.
 const LISTS = [ '/token', '/webmasters/v3/sites', '/v1beta/accountSummaries?pageSize=200' ];
@@ -277,12 +272,30 @@ describe( 'something the credential cannot read', () => {
 
 	it( 'is refused for a listed but unverified property', async () => {
 		const { call } = await setup();
-		expect( text( await call( 'site_info', { siteUrl: 'sc-domain:unverified.example' } ) ) ).toMatch( /not a property this service account can read/ );
+		expect( text( await call( 'sitemaps_list', { siteUrl: 'sc-domain:unverified.example' } ) ) ).toMatch( /not a property this service account can read/ );
 	} );
 
 	it( 'still answers for a site that is in the list', async () => {
-		const { call } = await setup( [ [ 'sc-domain%3Aexample.com', json( { siteUrl: SITE, permissionLevel: 'siteRestrictedUser' } ) ] ] );
-		expect( data( await call( 'site_info', { siteUrl: SITE } ) ) ).toEqual( { siteUrl: SITE, permissionLevel: 'siteRestrictedUser' } );
+		const { call } = await setup( [ [ 'sc-domain%3Aexample.com', json( { sitemap: [ { path: 'https://example.com/sitemap.xml' } ] } ) ] ] );
+		expect( data( await call( 'sitemaps_list', { siteUrl: SITE } ) ) ).toEqual( { sitemap: [ { path: 'https://example.com/sitemap.xml' } ] } );
+	} );
+} );
+
+// Every tool's name, description and schema is sent to the agent with every
+// conversation. A module without a row fails. A budget is raised only in a
+// pull request that says what the extra characters buy.
+const BUDGET: Record<string, number> = { 'search-console': 16_000, ga4: 12_000, crux: 5_000, pagespeed: 3_500 };
+const BUDGET_TOGETHER = 37_000;
+
+describe( 'what the agent is sent', () => {
+	it( 'stays under each module\'s budget, and under the one for all of them with core', async () => {
+		const { modules } = await setup( [], { modules: EVERY_MODULE } );
+		const size = ( module: Module ): number => module.tools.reduce( ( sum, { name, description, inputSchema } ) => sum + JSON.stringify( { name, description, inputSchema } ).length, 0 );
+		expect( Object.keys( BUDGET ) ).toEqual( Object.keys( AVAILABLE ) );
+		for ( const module of modules.filter( ( m ) => m.name !== 'core' ) ) {
+			expect( size( module ), module.name ).toBeLessThan( BUDGET[ module.name ]! );
+		}
+		expect( modules.reduce( ( sum, module ) => sum + size( module ), 0 ) ).toBeLessThan( BUDGET_TOGETHER );
 	} );
 } );
 
@@ -313,12 +326,11 @@ describe( 'tool names', () => {
 
 describe( 'fields', () => {
 	const FIELD_TOOLS: Record<string, Record<string, unknown>> = {
-		search_analytics: {}, site_info: {}, sitemaps_list: {},
+		search_analytics: {}, sitemaps_list: {},
 		inspect_url: { inspectionUrl: 'https://example.com/a' },
-		sitemaps_get: { feedpath: 'https://example.com/sitemap.xml' },
 	};
 
-	it( 'is taken by the five tools that read through one API method, and by no other', async () => {
+	it( 'is taken by the three tools that read through one API method, and by no other', async () => {
 		const { names, schemas } = await setup( [], { allowWrites: 'true' } );
 		const taking = names.filter( ( _, i ) => 'fields' in ( schemas[ i ] as { properties: Record<string, unknown> } ).properties );
 		expect( taking.sort() ).toEqual( Object.keys( FIELD_TOOLS ).sort() );
@@ -529,6 +541,7 @@ describe( 'compare_periods', () => {
 		[ { compareStartDate: '2026-01-01' }, /compareStartDate, compareEndDate: give both or neither/ ],
 		[ { compareStartDate: '2026-02-01', compareEndDate: '2026-01-01' }, /compareStartDate: 2026-02-01 is after compareEndDate/ ],
 		[ { startRow: 5 }, /startRow: not a field of compare_periods/ ],
+		[ { dimensionFilterGroups: [ { filters: [ { dimension: 'page', value: 'x' } ] } ] }, /dimensionFilterGroups\[0\]\.filters\[0\]\.value: not a field/ ],
 	] )( 'refuses %j before anything reaches Google', async ( args, message ) => {
 		const { net, call } = await setup();
 		expect( text( await call( 'compare_periods', { siteUrl: SITE, ...args } ) ) ).toMatch( message );
@@ -665,14 +678,14 @@ describe( 'errors and the log', () => {
 
 	it( 'never puts a token or key in the log', async () => {
 		const { logs, call } = await setup( [ [ 'googleapis.com', json( {} ) ] ] );
-		await call( 'site_info', { siteUrl: SITE } );
+		await call( 'sitemaps_list', { siteUrl: SITE } );
 		await call( 'sites', {} );
 		expect( JSON.stringify( logs ) ).not.toMatch( /google-token|PRIVATE KEY/ );
 	} );
 
 	it( 'adds nothing to an error the module has no hint for', async () => {
 		const { call } = await setup( [ [ 'sc-domain%3Aexample.com', json( { error: { code: 404, message: 'Not found.', status: 'NOT_FOUND' } }, 404 ) ] ] );
-		expect( text( await call( 'site_info', { siteUrl: SITE } ) ) ).toBe( 'sites.get: Google answered 404 NOT_FOUND: Not found.' );
+		expect( text( await call( 'sitemaps_list', { siteUrl: SITE } ) ) ).toBe( 'sitemaps.list: Google answered 404 NOT_FOUND: Not found.' );
 	} );
 
 	it( 'takes the words for a status from the module the tool belongs to', async () => {
@@ -680,9 +693,9 @@ describe( 'errors and the log', () => {
 		const quota = json( { error: { code: 429, message: 'Quota exceeded.', status: 'RESOURCE_EXHAUSTED' } }, 429 );
 		const denied = json( { error: { code: 403, message: 'No.', status: 'PERMISSION_DENIED' } }, 403 );
 		const first = await setup( [ [ 'sc-domain%3Aexample.com', quota ] ], {}, hinted );
-		expect( text( await first.call( 'site_info', { siteUrl: SITE } ) ) ).toBe( 'sites.get: Google answered 429 RESOURCE_EXHAUSTED: Quota exceeded. This module counts its quota its own way.' );
+		expect( text( await first.call( 'sitemaps_list', { siteUrl: SITE } ) ) ).toBe( 'sitemaps.list: Google answered 429 RESOURCE_EXHAUSTED: Quota exceeded. This module counts its quota its own way.' );
 		const second = await setup( [ [ 'sc-domain%3Aexample.com', denied ] ], {}, hinted );
-		expect( text( await second.call( 'site_info', { siteUrl: SITE } ) ) ).toBe( 'sites.get: Google answered 403 PERMISSION_DENIED: No.' );
+		expect( text( await second.call( 'sitemaps_list', { siteUrl: SITE } ) ) ).toBe( 'sitemaps.list: Google answered 403 PERMISSION_DENIED: No.' );
 	} );
 
 	it( 'answers an unknown tool with the list', async () => {

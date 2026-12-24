@@ -19,8 +19,8 @@ import worker from '../../src/server/workers.js';
 import { ACCOUNT_SUMMARIES, SITES, SITES_ROUTE, SUMMARIES_ROUTE, accountSummaries, fakeFetch, googleToken, json, serviceAccountKey, sitesList, type FakeFetch } from '../helpers.js';
 
 const ORIGIN = 'https://signals.example.com';
-const TOOLS = [ 'sites', 'search_analytics', 'compare_periods', 'page_history', 'top_movers', 'inspect_url', 'sitemaps_list', 'sitemaps_get', 'sitemaps_submit', 'site_info', 'access' ];
-const GA4_TOOLS = [ 'ga4_properties', 'ga4_run_report', 'ga4_batch_run_reports', 'ga4_run_pivot_report', 'ga4_batch_run_pivot_reports', 'ga4_run_realtime_report', 'ga4_run_funnel_report', 'ga4_check_compatibility', 'ga4_metadata', 'ga4_quotas', 'ga4_property', 'ga4_data_retention', 'ga4_data_streams', 'ga4_key_events', 'ga4_custom_dimensions', 'ga4_custom_metrics', 'ga4_google_ads_links' ];
+const TOOLS = [ 'sites', 'search_analytics', 'compare_periods', 'page_history', 'top_movers', 'inspect_url', 'sitemaps_list', 'sitemaps_submit', 'access' ];
+const GA4_TOOLS = [ 'ga4_properties', 'ga4_run_report', 'ga4_run_realtime_report', 'ga4_check_compatibility', 'ga4_metadata', 'ga4_key_events' ];
 const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
 
 let net: FakeFetch;
@@ -255,7 +255,7 @@ describe( 'the MCP endpoint', () => {
 		expect( list.result.tools.find( ( t ) => t.name === 'sitemaps_delete' )?.annotations.destructiveHint ).toBe( true );
 	} );
 
-	it( 'offers the 17 ga4 tools when MODULES turns it on, and answers one', async () => {
+	it( 'offers the six ga4 tools when MODULES turns it on, and answers one', async () => {
 		const { access_token: token } = await tokens();
 		const on = { ...testEnv, MODULES: 'search-console,ga4' };
 		const list = await ( await mcp( 'tools/list', {}, token, on ) ).json() as { result: { tools: { name: string }[] } };

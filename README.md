@@ -7,7 +7,7 @@ sitesignals is an MCP server that lets Claude, Claude Code, Cursor or any other 
 | Module | What your agent can ask | Status |
 |---|---|---|
 | `search-console` | queries, pages, countries, devices, dates; index status of any URL; sitemaps | **on** |
-| `ga4` | sessions, users, key events, landing pages, any Google Analytics 4 report, realtime, funnels | **available**: add it to `MODULES` |
+| `ga4` | sessions, users, key events, landing pages, any Google Analytics 4 report, realtime | **available**: add it to `MODULES` |
 | `crux` | real-user Core Web Vitals for any URL or origin, now and week by week | **available**: add it to `MODULES`, with an API key |
 | `pagespeed` | a Lighthouse run on any URL: scores, lab metrics, every audit | **available**: add it to `MODULES`, with an API key |
 | `postmaster` | your domain's email reputation and spam rate | after a trial |
@@ -149,13 +149,12 @@ Every tool but `sites` and `access` takes `siteUrl`, written as `sites` lists it
 | `page_history` | One page day by day, with its totals and top queries |
 | `top_movers` | The pages or queries that gained and lost the most |
 | `inspect_url` | Index status, canonical, last crawl and rich results of one URL |
-| `sitemaps_list`, `sitemaps_get` | The submitted sitemaps and their status |
+| `sitemaps_list` | The submitted sitemaps and their status |
 | `sitemaps_submit` | Submits a sitemap. Refused without `confirm: true` |
 | `sitemaps_delete` | Removes a sitemap from the list. Off unless `ALLOW_WRITES=true` |
-| `site_info` | One property and the permission level on it |
 | `access` | What this deployment can read right now, per module, and the exact step (which email, on which page) where it can read nothing |
 
-The tools that are one API method (`search_analytics`, `inspect_url`, `sitemaps_list`, `sitemaps_get`, `site_info`) take that method's own fields, and also `fields`, Google's [partial response](https://developers.google.com/webmaster-tools/v1/how-tos/performance#partial): the agent names the parts of the answer it wants, for example `rows(keys,clicks)`, and only those come back. `compare_periods`, `page_history` and `top_movers` are a few `search_analytics` calls joined.
+The tools that are one API method (`search_analytics`, `inspect_url`, `sitemaps_list`) take that method's own fields, and also `fields`, Google's [partial response](https://developers.google.com/webmaster-tools/v1/how-tos/performance#partial): the agent names the parts of the answer it wants, for example `rows(keys,clicks)`, and only those come back. `compare_periods`, `page_history` and `top_movers` are a few `search_analytics` calls joined.
 
 Values (a dimension, a search type, an operator, a scope) are sent exactly as given and are not checked against a list, so one Google adds later works without a new version; Google's own error says when one is wrong.
 
@@ -175,21 +174,16 @@ Every tool but `ga4_properties` takes `property` (`properties/123456`, as `ga4_p
 |---|---|
 | `ga4_properties` | The accounts and properties this deployment can read |
 | `ga4_run_report` | A report: metrics by dimensions, for date ranges, filtered, ordered, compared, paged |
-| `ga4_batch_run_reports` | Up to five reports on one property in one call |
-| `ga4_run_pivot_report`, `ga4_batch_run_pivot_reports` | The same as pivot tables |
 | `ga4_run_realtime_report` | The last 30 minutes (60 on a 360 property) |
-| `ga4_run_funnel_report` | A funnel: how many completed each step, and where they dropped off (Google's v1alpha) |
 | `ga4_check_compatibility` | Which dimensions and metrics can go together in a report |
 | `ga4_metadata` | Every dimension and metric of the property, its custom ones included |
-| `ga4_quotas` | What is left of the property's quota (Google's v1alpha) |
-| `ga4_property`, `ga4_data_retention` | The property's settings, and how long it keeps data |
-| `ga4_data_streams`, `ga4_key_events`, `ga4_custom_dimensions`, `ga4_custom_metrics`, `ga4_google_ads_links` | What the property is set up with |
+| `ga4_key_events` | The events this property counts as key events, formerly conversions |
 
 Dimension and metric names are the property's own and are sent as given: the agent finds them with `ga4_metadata`. Left out, `dateRanges` is the last 28 days to yesterday; nothing else is filled in.
 
 **Limits:** each report costs tokens from the property's quota (a standard property has 200,000 a day and 40,000 an hour, of which one Cloud project, so one deployment, can use 14,000 an hour; and 10 requests at once; [Google's table](https://developers.google.com/analytics/devguides/reporting/data/v1/quotas)); `returnPropertyQuota: true` shows what a report left. Google withholds rows with very few users when a report could identify someone (thresholds), and marks sampled data in the answer's metadata.
 
-**Left out:** audience exports, audience lists, recurring audience lists and report tasks (each creates something at Google), `chat` (another scope, and an answer rather than data), conversion events (replaced by key events), and Firebase links (for apps).
+**Left out:** pivot and batch reports (the same data as `ga4_run_report`), funnels (Google's v1alpha, which may change), the property's settings, audience exports, audience lists, recurring audience lists and report tasks (each creates something at Google), `chat` (another scope, and an answer rather than data), conversion events (replaced by key events), and Firebase links (for apps).
 
 Google has [its own Analytics MCP server](https://github.com/googleanalytics/google-analytics-mcp), which runs on your computer. This module exists so that one server, signed in once, has Search Console and Analytics side by side.
 

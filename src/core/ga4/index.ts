@@ -11,8 +11,8 @@ export function ga4Module( { credential, fetcher }: ModuleDeps ): Module {
 	const client = ga4( { credential, fetcher } );
 	return {
 		name: 'ga4',
-		instructions: 'Google Analytics 4. Call ga4_properties first: it lists the properties this deployment can read, and every other ga4 tool takes one of them as property (properties/123456). ga4_metadata lists a property\'s dimensions and metrics, its custom ones included; ga4_check_compatibility says which can be combined. The report tools take the Data API\'s own request fields and send them as given. Quota, per standard property: 200,000 tokens a day, 40,000 an hour, 14,000 an hour from this deployment\'s Cloud project, 10 requests at once; returnPropertyQuota: true shows what a report left, ga4_quotas what is left now.',
-		consent: 'It will be able to read Google Analytics for every GA4 property this server\'s Google service account has been added to: reports, realtime numbers and the property\'s settings. Nothing is changed.',
+		instructions: 'Google Analytics 4. Call ga4_properties first: it lists the properties this deployment can read, and every other ga4 tool takes one of them as property (properties/123456). ga4_metadata lists a property\'s dimensions and metrics, its custom ones included; ga4_check_compatibility says which can be combined. The report tools take the Data API\'s own request fields and send them as given. Quota, per standard property: 200,000 tokens a day, 40,000 an hour, 14,000 an hour from this deployment\'s Cloud project, 10 requests at once; returnPropertyQuota: true on a report shows what is left.',
+		consent: 'It will be able to read Google Analytics for every GA4 property this server\'s Google service account has been added to: reports, realtime numbers and which events it counts as key events. Nothing is changed.',
 		tools: tools( client ),
 		off: {},
 		hint: ( status ) => {
@@ -20,7 +20,7 @@ export function ga4Module( { credential, fetcher }: ModuleDeps ): Module {
 				return `The service account may not have access to this property, or an API may be off. ${ client.howToAdd }`;
 			}
 			if ( status === 429 ) {
-				return 'That is the property\'s GA4 quota (a standard property has 200,000 tokens a day, 40,000 an hour, 14,000 an hour from one Cloud project, and 10 requests at once): wait before trying again, and ga4_quotas says what is left.';
+				return 'That is the property\'s GA4 quota (a standard property has 200,000 tokens a day, 40,000 an hour, 14,000 an hour from one Cloud project, and 10 requests at once): wait before trying again. returnPropertyQuota: true on a report shows what is left.';
 			}
 			return undefined;
 		},

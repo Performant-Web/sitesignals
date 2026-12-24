@@ -1,9 +1,10 @@
-// The Search Console tools. Seven are API methods and take those methods'
+// The Search Console tools. Five are API methods and take those methods'
 // own request fields, plus `sites`, which lists the properties. Three
 // conveniences (compare_periods, page_history, top_movers) are a few
 // search_analytics calls joined together. Every tool but `sites` takes
-// siteUrl, and a site the credential cannot read is refused. The five that
-// read through one API method also take `fields`, Google's partial response.
+// siteUrl, and a site the credential cannot read is refused. The three
+// that read through one API method also take `fields`, Google's partial
+// response.
 
 import { addDays, daysBetween, settledDate } from '../dates.js';
 import { InvalidInput, date, enumOf, fieldsProperty, httpUrl, integer, known, oneOf, selector, text, type Tool } from '../tool.js';
@@ -27,7 +28,10 @@ const PER_PERIOD = [ 'date', 'hour' ];
 
 const values = ( list: string[] ): string => `Known values: ${ list.join( ', ' ) }; a newer one from Google's reference is passed through.`;
 
-const LIMITS = 'Limits: Search Console keeps about 16 months; the newest two days are usually incomplete; queries asked by very few people are withheld, so rows by query add up to less than the totals. Hourly data (the hour dimension, with dataState hourly_all) covers about the last ten days. The generativeAi scope (AI Overviews and AI Mode) starts 2026-05-18 and has no position and no query dimension. brandedClassification starts 2026-02-21, only for eligible top-level properties, and cannot be combined with a query filter. Position is also absent for discover and googleNews; where Google sends none, position is null.';
+const LIMITS = 'Limits: Search Console keeps about 16 months; the newest two days are usually incomplete; queries asked by very few people are withheld, so rows by query add up to less than the totals. Hourly data (the hour dimension, with dataState hourly_all) covers about the last ten days. The generativeAi scope (AI Overviews and AI Mode) starts 2026-05-18 and has no position and no query dimension. brandedClassification starts 2026-02-21, only for eligible top-level properties, and cannot be combined with a query filter. Position is also absent for discover and googleNews.';
+// For the three conveniences: search_analytics has the lists of values and the
+// limits, once.
+const SAME = 'Values and limits are as in search_analytics; where Google sends no position, it is null.';
 const SITE = 'siteUrl is one of the properties the sites tool lists, written exactly as listed.';
 const TOP_ROWS = 'Each period is its own top rows by clicks, so something missing from one period (null) either had no impressions or fell below rowLimit there.';
 
@@ -71,12 +75,22 @@ const filterGroups = {
 		},
 	},
 };
-const dimensionsField = ( description: string ): Record<string, unknown> => ( { type: 'array', items: { type: 'string' }, description: `${ description } ${ values( DIMENSIONS ) }` } );
 const typeField = { type: 'string', description: `Which search results. Default web. ${ values( TYPES ) }` };
 const searchTypeField = { type: 'string', description: 'The older name of type. type is filled with web only when both are left out.' };
 const scopeField = { type: 'string', description: `Within type: overall (Google's default) or generativeAi, the clicks and impressions from AI Overviews and AI Mode as one figure, for web, webMultimodal and discover, with no position. ${ values( SCOPES ) }` };
 const aggregationField = { type: 'string', description: `auto (default), byPage or byProperty. byProperty cannot be combined with the page dimension or a page filter. ${ values( AGGREGATIONS ) }` };
 const dataStateField = { type: 'string', description: `final (default) leaves out days still being counted; all includes them; hourly_all is needed for the hour dimension. ${ values( DATA_STATES ) }` };
+
+// The same fields on the conveniences, one line each. What is sent and what is
+// refused is the same: `shared` and `filters` check them for every tool.
+const like = {
+	type: { type: 'string', description: 'Which search results, as in search_analytics. Default web.' },
+	searchType: { type: 'string', description: 'The older name of type, as in search_analytics.' },
+	scope: { type: 'string', description: 'overall or generativeAi, as in search_analytics.' },
+	dimensionFilterGroups: { type: 'array', items: { type: 'object' }, description: 'Filters, as in search_analytics, for example [{"filters":[{"dimension":"page","operator":"contains","expression":"/blog/"}]}].' },
+	aggregationType: { type: 'string', description: 'How rows are added up, as in search_analytics. Default auto.' },
+	dataState: { type: 'string', description: 'Whether days still being counted are included, as in search_analytics. Default final.' },
+};
 
 const object = ( value: unknown ): value is Record<string, unknown> => !! value && typeof value === 'object' && ! Array.isArray( value );
 
@@ -232,7 +246,7 @@ export function tools( sc: SearchConsole, { allowWrites }: { allowWrites: boolea
 					siteUrl,
 					startDate: { type: 'string', description: 'First day, YYYY-MM-DD (Pacific time, as Search Console counts days).' },
 					endDate: { type: 'string', description: 'Last day, YYYY-MM-DD, included.' },
-					dimensions: dimensionsField( 'Group by these, in this order. Leave out for one row of totals.' ),
+					dimensions: { type: 'array', items: { type: 'string' }, description: `Group by these, in this order. Leave out for one row of totals. ${ values( DIMENSIONS ) }` },
 					type: typeField,
 					searchType: searchTypeField,
 					scope: scopeField,
@@ -251,25 +265,25 @@ export function tools( sc: SearchConsole, { allowWrites }: { allowWrites: boolea
 		},
 		{
 			name: 'compare_periods',
-			description: `Two periods side by side: search_analytics run once per period and joined on the dimensions, with the change in clicks, impressions, CTR and position for each row. Any dimension but date and hour, which cannot be joined across periods. Left out: dimensions is ["query"], the period is the 28 days ending two days ago, and it is compared with the same number of days just before it. ${ TOP_ROWS } ${ LIMITS } ${ SITE }`,
+			description: `Two periods side by side: search_analytics run once per period and joined on the dimensions, with the change in clicks, impressions, CTR and position for each row. Any dimension but date and hour, which cannot be joined across periods. Left out: dimensions is ["query"], the period is the 28 days ending two days ago, and it is compared with the same number of days just before it. ${ TOP_ROWS } ${ SAME } ${ SITE }`,
 			inputSchema: {
 				type: 'object',
 				additionalProperties: false,
 				required: [ 'siteUrl' ],
 				properties: {
 					siteUrl,
-					dimensions: dimensionsField( 'What each row is: any dimension but date and hour. Default ["query"].' ),
+					dimensions: { type: 'array', items: { type: 'string' }, description: 'What each row is: any dimension of search_analytics but date and hour. Default ["query"].' },
 					startDate: { type: 'string', description: 'First day of the period, YYYY-MM-DD.' },
 					endDate: { type: 'string', description: 'Last day of the period, YYYY-MM-DD, included.' },
 					compareStartDate: { type: 'string', description: 'First day of the period to compare with. Give both compare dates or neither.' },
 					compareEndDate: { type: 'string', description: 'Last day of the period to compare with, included.' },
-					type: typeField,
-					searchType: searchTypeField,
-					scope: scopeField,
-					dimensionFilterGroups: filterGroups,
-					aggregationType: aggregationField,
+					type: like.type,
+					searchType: like.searchType,
+					scope: like.scope,
+					dimensionFilterGroups: like.dimensionFilterGroups,
+					aggregationType: like.aggregationType,
 					rowLimit: { type: 'integer', minimum: 1, maximum: 25000, description: 'Rows to read from each period. Default 250.' },
-					dataState: dataStateField,
+					dataState: like.dataState,
 				},
 			},
 			async run( args, now ) {
@@ -296,7 +310,7 @@ export function tools( sc: SearchConsole, { allowWrites }: { allowWrites: boolea
 		},
 		{
 			name: 'page_history',
-			description: `One page over time: its clicks, impressions, CTR and position for each day, its totals for the range, and its top queries. Three search_analytics calls filtered to the page. Left out: the range is the 90 days ending two days ago, and queries is 10. A day the page had no impressions has no row. ${ LIMITS } ${ SITE }`,
+			description: `One page over time: its clicks, impressions, CTR and position for each day, its totals for the range, and its top queries. Three search_analytics calls filtered to the page. Left out: the range is the 90 days ending two days ago, and queries is 10. A day the page had no impressions has no row. ${ SAME } ${ SITE }`,
 			inputSchema: {
 				type: 'object',
 				additionalProperties: false,
@@ -307,10 +321,10 @@ export function tools( sc: SearchConsole, { allowWrites }: { allowWrites: boolea
 					startDate: { type: 'string', description: 'First day, YYYY-MM-DD.' },
 					endDate: { type: 'string', description: 'Last day, YYYY-MM-DD, included.' },
 					queries: { type: 'integer', minimum: 0, maximum: 1000, description: 'How many of the page\'s top queries to include. Default 10; 0 for none.' },
-					type: typeField,
-					searchType: searchTypeField,
-					scope: scopeField,
-					dataState: dataStateField,
+					type: like.type,
+					searchType: like.searchType,
+					scope: like.scope,
+					dataState: like.dataState,
 				},
 			},
 			async run( args, now ) {
@@ -338,24 +352,24 @@ export function tools( sc: SearchConsole, { allowWrites }: { allowWrites: boolea
 		},
 		{
 			name: 'top_movers',
-			description: `What gained and what lost the most: the last days against the same number of days before them, for pages, queries or any other dimension but date and hour, by clicks or by impressions. Two search_analytics calls. Left out: dimension is page, days is 7, the period ends two days ago, metric is clicks, limit is 10. ${ TOP_ROWS } ${ LIMITS } ${ SITE }`,
+			description: `What gained and what lost the most: the last days against the same number of days before them, for pages, queries or any other dimension but date and hour, by clicks or by impressions. Two search_analytics calls. Left out: dimension is page, days is 7, the period ends two days ago, metric is clicks, limit is 10. ${ TOP_ROWS } ${ SAME } ${ SITE }`,
 			inputSchema: {
 				type: 'object',
 				additionalProperties: false,
 				required: [ 'siteUrl' ],
 				properties: {
 					siteUrl,
-					dimension: { type: 'string', description: `What moved: any dimension but date and hour. Default page. ${ values( DIMENSIONS ) }` },
+					dimension: { type: 'string', description: 'What moved: any dimension of search_analytics but date and hour. Default page.' },
 					days: { type: 'integer', minimum: 1, maximum: 180, description: 'Length of each period in days. Default 7.' },
 					endDate: { type: 'string', description: 'Last day of the newer period, YYYY-MM-DD. Default two days ago.' },
 					metric: { ...enumOf( [ 'clicks', 'impressions' ] ), description: 'What to rank the change by. Default clicks.' },
 					limit: { type: 'integer', minimum: 1, maximum: 100, description: 'How many gainers and how many losers. Default 10.' },
-					type: typeField,
-					searchType: searchTypeField,
-					scope: scopeField,
-					dimensionFilterGroups: filterGroups,
+					type: like.type,
+					searchType: like.searchType,
+					scope: like.scope,
+					dimensionFilterGroups: like.dimensionFilterGroups,
 					rowLimit: { type: 'integer', minimum: 1, maximum: 25000, description: 'Rows to read from each period. Default 1000.' },
-					dataState: dataStateField,
+					dataState: like.dataState,
 				},
 			},
 			async run( args, now ) {
@@ -411,22 +425,6 @@ export function tools( sc: SearchConsole, { allowWrites }: { allowWrites: boolea
 			},
 		},
 		{
-			name: 'sitemaps_get',
-			description: `One submitted sitemap (sitemaps.get): last submitted and downloaded, whether it is still being processed, warnings, errors and URL counts. ${ SITE }`,
-			inputSchema: {
-				type: 'object',
-				additionalProperties: false,
-				required: [ 'siteUrl', 'feedpath' ],
-				properties: { siteUrl, feedpath: { type: 'string', description: 'The full URL of the sitemap, for example https://example.com/sitemap.xml.' }, fields: fieldsProperty },
-			},
-			async run( args ) {
-				known( args, [ 'siteUrl', 'feedpath', 'fields' ], 'sitemaps_get' );
-				const feedpath = text( args.feedpath, 'feedpath' );
-				const fields = selector( args.fields );
-				return sc.sitemapsGet( await sc.allowed( args.siteUrl ), feedpath, fields );
-			},
-		},
-		{
 			name: 'sitemaps_submit',
 			write: true,
 			description: `Submit a sitemap for a property (sitemaps.submit). This changes Search Console: it refuses to run unless confirm is true, and Google refuses it unless the service account is a Full user of the property. ${ SITE }`,
@@ -469,16 +467,6 @@ export function tools( sc: SearchConsole, { allowWrites }: { allowWrites: boolea
 				const site = await sc.allowed( args.siteUrl );
 				await sc.sitemapsDelete( site, feedpath );
 				return { siteUrl: site, deleted: feedpath };
-			},
-		},
-		{
-			name: 'site_info',
-			description: `One property and the permission level the service account has on it (sites.get): siteRestrictedUser can only read; siteFullUser and siteOwner can also submit sitemaps. ${ SITE }`,
-			inputSchema: { type: 'object', additionalProperties: false, required: [ 'siteUrl' ], properties: { siteUrl, fields: fieldsProperty } },
-			async run( args ) {
-				known( args, [ 'siteUrl', 'fields' ], 'site_info' );
-				const fields = selector( args.fields );
-				return sc.site( await sc.allowed( args.siteUrl ), fields );
 			},
 		},
 	];
