@@ -169,7 +169,7 @@ async function run( o ) {
 	const folder = await mkdtemp( join( tmpdir(), 'sitesignals-deploy-' ) );
 	try {
 		if ( o[ 'dry-run' ] ) {
-			say( `Dry run: nothing is uploaded.\n\nIt would run, in a folder of its own:\n  npx -y ${ WRANGLER } deploy --config <the settings below> [--secrets-file <a file readable only by you>]\n\nThe Worker: ${ name }, sitesignals ${ version }, uploaded as built (${ WORKER }).\nA first deploy also sends these as secrets: GOOGLE_SERVICE_ACCOUNT_KEY from ${ keyPath }, ALLOWED_GITHUB_LOGIN${ o.login ? ` (${ o.login })` : ' from --login' }, and GOOGLE_API_KEY if ${ apiKeyPath } is there.` );
+			say( `Dry run: nothing is uploaded.\n\nIt would run, in a folder of its own:\n  npx -y ${ WRANGLER } deploy --config <the settings of this package> [--secrets-file <a file readable only by you>]\n\nThe Worker: ${ name }, sitesignals ${ version }, uploaded as built (${ WORKER }).\nA first deploy also sends these as secrets: GOOGLE_SERVICE_ACCOUNT_KEY from ${ keyPath }, ALLOWED_GITHUB_LOGIN${ o.login ? ` (${ o.login })` : ' from --login' }, and GOOGLE_API_KEY if ${ apiKeyPath } is there.` );
 			return 0;
 		}
 
