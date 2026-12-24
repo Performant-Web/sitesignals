@@ -22,7 +22,8 @@ const ORIGIN = 'https://signals.example.com';
 const SEARCH_CONSOLE_TOOLS = [ 'sites', 'search_analytics', 'compare_periods', 'page_history', 'top_movers', 'inspect_url', 'sitemaps_list', 'sitemaps_submit' ];
 const GA4_TOOLS = [ 'ga4_properties', 'ga4_run_report', 'ga4_run_realtime_report', 'ga4_check_compatibility', 'ga4_metadata', 'ga4_key_events' ];
 // With MODULES left out and no GOOGLE_API_KEY.
-const TOOLS = [ ...SEARCH_CONSOLE_TOOLS, ...GA4_TOOLS, 'pagespeed_run', 'access' ];
+const POSTMASTER_TOOLS = [ 'postmaster_domains', 'postmaster_query_stats', 'postmaster_compliance_status' ];
+const TOOLS = [ ...SEARCH_CONSOLE_TOOLS, ...GA4_TOOLS, ...POSTMASTER_TOOLS, 'pagespeed_run', 'access' ];
 const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
 
 let net: FakeFetch;
@@ -272,7 +273,7 @@ describe( 'the MCP endpoint', () => {
 		const { access_token: token } = await tokens();
 		const res = await mcp( 'tools/list', {}, token, { ...testEnv, MODULES: 'search-console,merchant' } );
 		expect( res.status ).toBe( 500 );
-		expect( await res.json() ).toEqual( { error: 'server_error', error_description: 'MODULES: "merchant" is not a module of this version. It has: search-console, ga4, crux, pagespeed.' } );
+		expect( await res.json() ).toEqual( { error: 'server_error', error_description: 'MODULES: "merchant" is not a module of this version. It has: search-console, ga4, postmaster, crux, pagespeed.' } );
 		expect( logs.find( ( l ) => l.event === 'error' ) ).toMatchObject( { error: expect.stringContaining( 'MODULES' ) as string } );
 	} );
 

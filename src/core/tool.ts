@@ -39,11 +39,12 @@ export interface Access {
 export const QUESTIONS = {
 	searches: 'Which searches bring people to our site, and what\'s rising or falling?',
 	visitors: 'How many visitors, from which campaigns and channels, and did they convert?',
+	email: 'Is Gmail treating our email as spam?',
 	speed: 'Is our site fast for real users, and what slows it?',
 };
 
 // One common request, written out: the question in a few words, and the
-// arguments that answer it (without the siteUrl or property). It is guidance:
+// arguments that answer it (without the siteUrl, property or domain). It is guidance:
 // nothing is checked against it. Tool descriptions are built from these, and
 // a test runs each one.
 export interface Recipe {

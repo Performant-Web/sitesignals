@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // bin/setup.mjs: the Google side in one command. The Cloud project, the APIs,
 // the service account and its key file, and (given a domain or a URL) access
-// to the Search Console property. Run it again at any point: each step first
+// to the Search Console property and, for the Gmail question, the sending
+// domain in the account's Postmaster Tools list. Run it again at any point: each step first
 // looks at what is there, so a second run only does what is left.
 //
 //   node bin/setup.mjs --domain example.com       in a clone, after npm ci
@@ -21,19 +22,21 @@ import { chmod, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, basename, join, resolve } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
+import { sender } from './lib/postmaster.mjs';
 import { added, target, verifier, where } from './lib/verify.mjs';
 
 // The APIs each module needs in the Cloud project. Each module's pull request adds its row.
 export const APIS = {
 	'search-console': [ 'searchconsole.googleapis.com', 'siteverification.googleapis.com' ],
 	ga4: [ 'analyticsdata.googleapis.com', 'analyticsadmin.googleapis.com' ],
+	postmaster: [ 'gmailpostmastertools.googleapis.com' ],
 	crux: [ 'chromeuxreport.googleapis.com', 'apikeys.googleapis.com' ],
 	pagespeed: [ 'pagespeedonline.googleapis.com' ],
 };
 
 // What --modules means when it is left out: the modules a deployment has on
 // when MODULES is left out and GOOGLE_API_KEY is set. A test compares the two.
-export const DEFAULT_MODULES = [ 'search-console', 'ga4', 'crux', 'pagespeed' ];
+export const DEFAULT_MODULES = [ 'search-console', 'ga4', 'postmaster', 'crux', 'pagespeed' ];
 
 // The module that uses the API key, and the API the key is restricted to.
 // pagespeed signs in as the service account and needs no key.
@@ -58,6 +61,9 @@ Usage: sitesignals setup [options]
 
   --domain <name>       the Search Console domain property to get access to (example.com)
   --url <https://…/>    or a URL-prefix property
+  --postmaster-domain <name>
+                        the domain your email is sent from, for the Gmail question
+                        (default: the one given with --domain)
   --project <id>        the Cloud project; used if it exists, created if not
                         (default: the one in the key file, or a new sitesignals-xxxxxx)
   --modules <a,b>       which modules' APIs to enable (default ${ DEFAULT_MODULES.join( ',' ) })
@@ -84,7 +90,7 @@ const say = ( text ) => process.stdout.write( `${ text }\n` );
 
 // --name value pairs and the two switches. Anything else is refused by name.
 function parse( argv ) {
-	const VALUES = [ 'project', 'domain', 'url', 'modules', 'key-out', 'wait' ];
+	const VALUES = [ 'project', 'domain', 'url', 'postmaster-domain', 'modules', 'key-out', 'wait' ];
 	const out = {};
 	for ( let i = 0; i < argv.length; i++ ) {
 		const arg = argv[ i ];
@@ -114,8 +120,10 @@ function options( argv ) {
 	if ( o.domain !== undefined && o.url !== undefined ) {
 		throw new Stop( '--domain, --url: give one or the other.' );
 	}
-	if ( o.domain !== undefined && ! /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test( o.domain ) ) {
-		throw new Stop( `--domain: ${ JSON.stringify( o.domain ) } is not a domain name. Write it bare: example.com.` );
+	for ( const name of [ 'domain', 'postmaster-domain' ] ) {
+		if ( o[ name ] !== undefined && ! /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test( o[ name ] ) ) {
+			throw new Stop( `--${ name }: ${ JSON.stringify( o[ name ] ) } is not a domain name. Write it bare: example.com.` );
+		}
 	}
 	if ( o.url !== undefined && ! /^https?:\/\/[^/\s]+\/(\S*\/)?$/.test( o.url ) ) {
 		throw new Stop( `--url: ${ JSON.stringify( o.url ) } is not a URL-prefix property. Write it as Search Console does, ending in /: https://example.com/.` );
@@ -128,6 +136,11 @@ function options( argv ) {
 	if ( ( o.domain !== undefined || o.url !== undefined ) && ! o.modules.includes( 'search-console' ) ) {
 		throw new Stop( '--domain, --url: they give Search Console access, so --modules must include search-console.' );
 	}
+	if ( o[ 'postmaster-domain' ] !== undefined && ! o.modules.includes( 'postmaster' ) ) {
+		throw new Stop( '--postmaster-domain: it gives Postmaster Tools access, so --modules must include postmaster.' );
+	}
+	// The domain mail is sent from is usually the site's own.
+	o.sender = o.modules.includes( 'postmaster' ) ? ( o[ 'postmaster-domain' ] ?? o.domain )?.toLowerCase() : undefined;
 	o.wait = o.wait === undefined ? 300 : Number( o.wait );
 	if ( ! Number.isInteger( o.wait ) || o.wait < 0 ) {
 		throw new Stop( '--wait: a whole number of seconds, 0 or more.' );
@@ -246,6 +259,70 @@ async function keyFile( o, email, id ) {
 	}
 }
 
+// A key or an API made a moment ago can take a minute to work, and DNS takes
+// its time: keep trying until --wait is over. `giveUp` says which errors
+// trying again cannot fix.
+function retrying( o ) {
+	const deadline = Date.now() + o.wait * 1000;
+	return async ( what, giveUp = () => false ) => {
+		for ( ;; ) {
+			try {
+				return { value: await what() };
+			} catch ( error ) {
+				if ( giveUp( error ) || Date.now() + POLL_SECONDS * 1000 > deadline ) {
+					return { error };
+				}
+				await new Promise( ( wake ) => setTimeout( wake, POLL_SECONDS * 1000 ) );
+			}
+		}
+	};
+}
+
+// The sending domain, in the service account's own Postmaster Tools list and
+// verified: the only way found for the API to list it. A domain the account
+// already verified for Search Console passes with no new record.
+async function postmasterAccess( o, email ) {
+	const domain = o.sender;
+	say( `\nGmail Postmaster Tools access for ${ domain }: ${ email } adds the domain to its own list and verifies it.` );
+	const { googleApi, serviceAccount } = await core();
+	const s = sender( { credential: serviceAccount( await readFile( o.keyOut, 'utf8' ) ), googleApi } );
+	const attempt = retrying( o );
+	const found = await attempt( () => s.listed( domain ) );
+	if ( found.error ) {
+		throw new Stop( `could not read the Postmaster Tools list: ${ found.error.message }` );
+	}
+	if ( found.value?.verificationState === 'VERIFIED' ) {
+		say( `Already there: ${ domain } is verified in the account's Postmaster Tools list.` );
+		return 0;
+	}
+	if ( ! found.value ) {
+		// Already there (409) is as good as made.
+		const made = await attempt( () => s.create( domain ), ( error ) => error.status === 409 );
+		if ( made.error && made.error.status !== 409 ) {
+			throw new Stop( `could not add ${ domain } to the Postmaster Tools list: ${ made.error.message }` );
+		}
+	}
+	try {
+		await s.verify( domain );
+	} catch {
+		const token = await attempt( () => s.token( domain ) );
+		if ( token.error ) {
+			throw new Stop( `could not get a verification record for ${ domain }: ${ token.error.message }` );
+		}
+		say( `\nAdd this TXT record at the DNS host for ${ domain } (name: @ or the bare domain), next to the ones already there:\n\n  ${ token.value }\n` );
+		if ( o.wait ) {
+			say( `Trying the verification every ${ POLL_SECONDS } seconds for up to ${ o.wait } seconds…` );
+		}
+		const verified = await attempt( () => s.verify( domain ) );
+		if ( verified.error ) {
+			say( `Not verified yet: ${ verified.error.message }\nAdd the record, wait for DNS (a few minutes), then run the same command again.` );
+			return 2;
+		}
+	}
+	say( `Verified: ${ domain } is in the account's Postmaster Tools list; the postmaster_domains tool lists it within five minutes (its cache). Google has numbers only for a domain that sends Gmail users a steady volume of mail.` );
+	return 0;
+}
+
 async function searchConsoleAccess( o, email ) {
 	const byHand = `add ${ email } by hand in Search Console, Settings, Users and permissions, as a Restricted user (for a new account it may answer "email not found"; the verification above is the way round that)`;
 	if ( ! o.domain && ! o.url ) {
@@ -256,20 +333,7 @@ async function searchConsoleAccess( o, email ) {
 	say( `\nSearch Console access for ${ t.siteUrl }. This makes ${ email } an Owner of the property. The other way: ${ byHand }.\nThis assumes ${ t.siteUrl } is already a property in your Search Console; if not, add it first: ${ ADD_PROPERTY }` );
 	const { googleApi, serviceAccount } = await core();
 	const v = verifier( { credential: serviceAccount( await readFile( o.keyOut, 'utf8' ) ), googleApi } );
-	const deadline = Date.now() + o.wait * 1000;
-	// A key or an API made a moment ago can take a minute to work: keep trying until the deadline.
-	const attempt = async ( what ) => {
-		for ( ;; ) {
-			try {
-				return { value: await what() };
-			} catch ( error ) {
-				if ( Date.now() + POLL_SECONDS * 1000 > deadline ) {
-					return { error };
-				}
-				await new Promise( ( wake ) => setTimeout( wake, POLL_SECONDS * 1000 ) );
-			}
-		}
-	};
+	const attempt = retrying( o );
 	const token = await attempt( () => v.token( t ) );
 	if ( token.error ) {
 		throw new Stop( `could not get a verification token: ${ token.error.message }` );
@@ -373,7 +437,7 @@ async function run( o ) {
 		for ( const args of [ steps.project, steps.apis( apis ), steps.account, [ 'iam', 'service-accounts', 'keys', 'create', '<a temporary file beside the key>', `--iam-account=${ email }`, `--project=${ id }` ], ...keyed ] ) {
 			say( `  ${ shown( args ) }` );
 		}
-		say( `\nThen the key is written to ${ o.keyOut } as one line, readable only by you.${ o.domain || o.url ? ` Then the service account verifies ${ o.domain ?? o.url } through the Site Verification API and adds it to its Search Console list.` : '' }` );
+		say( `\nThen the key is written to ${ o.keyOut } as one line, readable only by you.${ o.domain || o.url ? ` Then the service account verifies ${ o.domain ?? o.url } through the Site Verification API and adds it to its Search Console list.` : '' }${ o.sender ? ` Then it adds ${ o.sender } to its Gmail Postmaster Tools list and verifies it.` : '' }` );
 		return 0;
 	}
 
@@ -401,7 +465,17 @@ async function run( o ) {
 	}
 
 	await keyFile( o, email, id );
-	const access = o.modules.includes( 'search-console' ) ? await searchConsoleAccess( o, email ) : 0;
+	let access = o.modules.includes( 'search-console' ) ? await searchConsoleAccess( o, email ) : 0;
+	if ( o.modules.includes( 'postmaster' ) ) {
+		if ( ! o.sender ) {
+			say( '\nGmail Postmaster Tools access: run this again with --postmaster-domain example.com, the domain your email is sent from; the service account then adds it to its own Postmaster Tools list and verifies it. Until then the postmaster tools answer that they can read nothing.' );
+		} else if ( access === 2 && o.sender === o.domain?.toLowerCase() ) {
+			// The same DNS record settles both: no second record to ask for.
+			say( `\nGmail Postmaster Tools access for ${ o.sender }: after the record above is live, the same command adds the domain there too.` );
+		} else {
+			access = Math.max( access, await postmasterAccess( o, email ) );
+		}
+	}
 	if ( o.modules.includes( 'ga4' ) ) {
 		// Adding a user takes the person's own Google Analytics access, which
 		// gcloud's sign-in does not carry, so this step is theirs.

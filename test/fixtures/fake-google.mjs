@@ -2,7 +2,8 @@
 // --import): Google is answered here, so the program under test is the real
 // one and nothing reaches the network. Every request is appended to
 // FAKE_GOOGLE_LOG. FAKE_GOOGLE_UNVERIFIED=true makes the Site Verification
-// API answer as it does before the DNS record is live.
+// API, and Postmaster Tools' own verification, answer as they do before the
+// DNS record is live.
 
 import { appendFileSync } from 'node:fs';
 import process from 'node:process';
@@ -17,6 +18,46 @@ const SITES = [
 	{ siteUrl: 'https://shop.example.org/', permissionLevel: 'siteFullUser' },
 ];
 
+// What Postmaster Tools lists for the postmaster module: one verified sending
+// domain. FAKE_GOOGLE_POSTMASTER_EMPTY=true starts with none, as a new
+// service account does; domains.create and domains.verify then change the
+// list for the rest of the process.
+const POSTMASTER = 'https://gmailpostmastertools.googleapis.com/v2';
+const senders = process.env.FAKE_GOOGLE_POSTMASTER_EMPTY === 'true' ? [] : [ { name: 'domains/example.com', permission: 'OWNER', verificationState: 'VERIFIED', createTime: '2026-12-01T00:00:00Z' } ];
+
+function postmaster( method, url, init ) {
+	const path = url.slice( POSTMASTER.length );
+	const domain = senders.find( ( d ) => path.startsWith( `/${ d.name }` ) && /^[:/]/.test( path.slice( d.name.length + 1 ) ) );
+	if ( method === 'GET' && path.startsWith( '/domains?' ) ) {
+		return json( { domains: senders } );
+	}
+	if ( method === 'POST' && path === '/domains' ) {
+		const made = { name: `domains/${ JSON.parse( init.body ).domainId }`, permission: 'OWNER', verificationState: 'UNVERIFIED' };
+		senders.push( made );
+		return json( made );
+	}
+	if ( ! domain ) {
+		return json( { error: { code: 404, message: 'Requested entity was not found.', status: 'NOT_FOUND' } }, 404 );
+	}
+	if ( method === 'POST' && path.endsWith( ':verify' ) ) {
+		if ( process.env.FAKE_GOOGLE_UNVERIFIED === 'true' ) {
+			return json( { error: { code: 400, message: 'The verification record could not be found.', status: 'FAILED_PRECONDITION' } }, 400 );
+		}
+		domain.verificationState = 'VERIFIED';
+		return json( {} );
+	}
+	if ( method === 'GET' && path.includes( '/verificationToken?' ) ) {
+		return json( { name: `${ domain.name }/verificationToken`, token: 'google-site-verification=made-up-postmaster-token', verificationMethod: 'TXT' } );
+	}
+	if ( method === 'POST' && path.endsWith( '/domainStats:query' ) ) {
+		return json( { domainStats: [ { name: `${ domain.name }/domainStats/made-up`, metric: 'spam', date: { year: 2026, month: 12, day: 18 }, value: { floatValue: 0.0004 } } ], asked: JSON.parse( init.body ) } );
+	}
+	if ( method === 'GET' && path.endsWith( '/complianceStatus' ) ) {
+		return json( { name: `${ domain.name }/complianceStatus`, complianceData: { domainId: domain.name.slice( 8 ), rowData: [ { requirement: 'SPF', status: { status: 'COMPLIANT' } }, { requirement: 'DMARC_POLICY', status: { status: 'NEEDS_WORK' } } ] } } );
+	}
+	return json( { error: { code: 404, message: `the test does not answer ${ method } ${ url }`, status: 'NOT_FOUND' } }, 404 );
+}
+
 globalThis.fetch = async ( input, init = {} ) => {
 	const url = String( input );
 	const method = init.method ?? 'GET';
@@ -25,6 +66,9 @@ globalThis.fetch = async ( input, init = {} ) => {
 	}
 	if ( url === 'https://oauth2.googleapis.com/token' ) {
 		return json( { access_token: 'google-token', expires_in: 3600, token_type: 'Bearer' } );
+	}
+	if ( url.startsWith( `${ POSTMASTER }/` ) ) {
+		return postmaster( method, url, init );
 	}
 	if ( url === 'https://www.googleapis.com/webmasters/v3/sites' ) {
 		return json( { siteEntry: SITES } );

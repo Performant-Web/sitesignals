@@ -6,6 +6,7 @@ import { coreModule } from './access.js';
 import { cruxModule } from './crux/index.js';
 import { ga4Module } from './ga4/index.js';
 import { pagespeedModule } from './pagespeed/index.js';
+import { postmasterModule } from './postmaster/index.js';
 import { serviceAccount, type Fetch } from './google.js';
 import { searchConsoleModule } from './search-console/index.js';
 import type { Module, ModuleDeps } from './tool.js';
@@ -35,6 +36,7 @@ export type Registry = Record<string, ( deps: ModuleDeps ) => Module>;
 export const AVAILABLE: Registry = {
 	'search-console': searchConsoleModule,
 	ga4: ga4Module,
+	postmaster: postmasterModule,
 	crux: cruxModule,
 	pagespeed: pagespeedModule,
 };
