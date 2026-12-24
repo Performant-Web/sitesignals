@@ -19,6 +19,8 @@ const HELP = `sitesignals: what Google knows about your site, for your AI agent,
 Usage: sitesignals            start the MCP server (your client runs this)
        sitesignals setup      the Google side in one command: project, APIs, service account,
                               key file and Search Console access (sitesignals setup --help)
+       sitesignals deploy     the Cloudflare side in one command, and later updates
+                              (sitesignals deploy --help)
        sitesignals --help
        sitesignals --version
 
@@ -70,6 +72,10 @@ async function serviceAccountKey() {
 const flag = process.argv[ 2 ];
 if ( flag === 'setup' ) {
 	const { main } = await import( './setup.mjs' );
+	process.exit( await main( process.argv.slice( 3 ) ) );
+}
+if ( flag === 'deploy' ) {
+	const { main } = await import( './deploy.mjs' );
 	process.exit( await main( process.argv.slice( 3 ) ) );
 }
 if ( flag === '--help' || flag === '-h' ) {

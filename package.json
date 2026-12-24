@@ -1,6 +1,6 @@
 {
   "name": "sitesignals",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Ask your AI agent what Google knows about your site. An MCP server for Google Search Console, Google Analytics 4, Gmail Postmaster Tools, the Chrome UX Report (CrUX) and PageSpeed Insights, run in your own Cloudflare account or locally over stdio.",
   "license": "MIT",
   "keywords": [
@@ -28,7 +28,9 @@
   },
   "files": [
     "bin",
-    "dist/core"
+    "dist/core",
+    "dist/worker/workers.js",
+    "wrangler.jsonc"
   ],
   "engines": {
     "node": ">=22"
@@ -56,7 +58,8 @@
     "typecheck": "npm run types && tsc --noEmit",
     "build:lib": "tsc -p tsconfig.lib.json",
     "prepare": "npm run build:lib",
-    "test": "npm run build:lib && vitest run",
+    "prepack": "npm run build",
+    "test": "npm run build:lib && npm run build && vitest run",
     "build": "wrangler deploy --dry-run --outdir dist/worker",
     "check": "npm run lint && npm run typecheck && npm test && npm run build"
   },

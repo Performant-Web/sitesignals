@@ -50,6 +50,8 @@ npx wrangler deploy
 
 To update, `git pull` and `npx wrangler deploy` again.
 
+Without a clone, `npx -y sitesignals deploy --login <your GitHub username> --key path/to/sitesignals-key.json` does the same from the published package: it uploads the Worker built into the package, with the key and the login as secrets, and `npx -y sitesignals@latest deploy` updates it later (`bin/deploy.mjs`).
+
 ### Turn it off
 
 - **Sign everyone out:** delete every key in the Worker's KV namespace (Cloudflare dashboard, Storage & Databases, KV). Every token, grant and registered client is gone, and each client has to sign in again.

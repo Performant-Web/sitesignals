@@ -1,0 +1,58 @@
+#!/usr/bin/env node
+// A stand-in for npx in test/deploy.test.mjs, first on PATH: it answers as
+// wrangler does. Every call is appended to FAKE_NPX_LOG as a JSON array of
+// its arguments; what exists is read from and written to FAKE_NPX_STATE:
+//   { signedIn, workers: { name: [secret names] }, failDeploy }
+// A deploy also logs what it was handed, as { deployed: … }: the settings
+// file's content, the names of the secrets, the mode of the secrets file,
+// and whether any secret's value was on the command line.
+
+import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import process from 'node:process';
+
+const all = process.argv.slice( 2 );
+const log = ( line ) => appendFileSync( process.env.FAKE_NPX_LOG, `${ JSON.stringify( line ) }\n` );
+log( all );
+const state = JSON.parse( readFileSync( process.env.FAKE_NPX_STATE, 'utf8' ) );
+state.workers ??= {};
+const fail = ( message ) => {
+	process.stderr.write( `✘ [ERROR] ${ message }\n` );
+	process.exit( 1 );
+};
+if ( all[ 0 ] !== '-y' || ! /^wrangler@\d+$/.test( all[ 1 ] ) ) {
+	fail( `the test's npx only runs wrangler, as: npx -y wrangler@4 …; got ${ all.join( ' ' ) }` );
+}
+const args = all.slice( 2 );
+const value = ( name ) => ( args.includes( name ) ? args[ args.indexOf( name ) + 1 ] : undefined );
+
+if ( args[ 0 ] === 'whoami' ) {
+	process.stdout.write( state.signedIn ? 'You are logged in with an OAuth Token, associated with the email person@example.com.\n' : 'You are not authenticated. Please run `wrangler login`.\n' );
+} else if ( args[ 0 ] === 'secret' && args[ 1 ] === 'list' ) {
+	const secrets = state.workers[ value( '--name' ) ];
+	if ( ! secrets ) {
+		fail( 'A request to the Cloudflare API failed. This Worker does not exist on your account. [code: 10007]' );
+	}
+	process.stdout.write( JSON.stringify( secrets.map( ( name ) => ( { name, type: 'secret_text' } ) ) ) );
+} else if ( args[ 0 ] === 'deploy' ) {
+	if ( state.failDeploy ) {
+		fail( 'The upload was refused.' );
+	}
+	const config = JSON.parse( readFileSync( value( '--config' ), 'utf8' ) );
+	const secretsFile = value( '--secrets-file' );
+	const secrets = secretsFile ? JSON.parse( readFileSync( secretsFile, 'utf8' ) ) : {};
+	log( { deployed: {
+		config: { ...config, main: existsSync( config.main ) ? '<the built Worker>' : config.main },
+		secrets: Object.keys( secrets ),
+		secretsMode: secretsFile ? ( statSync( secretsFile ).mode & 0o777 ).toString( 8 ) : null,
+		secretsFile: secretsFile ?? null,
+		keyIsOneLine: secrets.GOOGLE_SERVICE_ACCOUNT_KEY === undefined ? null : ! secrets.GOOGLE_SERVICE_ACCOUNT_KEY.includes( '\n' ) && JSON.parse( secrets.GOOGLE_SERVICE_ACCOUNT_KEY ).type === 'service_account',
+		login: secrets.ALLOWED_GITHUB_LOGIN ?? null,
+		valueOnCommandLine: Object.values( secrets ).some( ( v ) => all.some( ( a ) => a.includes( v ) ) ),
+		cwd: process.cwd(),
+	} } );
+	state.workers[ config.name ] = [ ...new Set( [ ...( state.workers[ config.name ] ?? [] ), ...Object.keys( secrets ) ] ) ];
+	writeFileSync( process.env.FAKE_NPX_STATE, JSON.stringify( state ) );
+	process.stdout.write( `Total Upload: 1073.53 KiB / gzip: 228.18 KiB\nUploaded ${ config.name } (3.11 sec)\nDeployed ${ config.name } triggers (0.56 sec)\n  https://${ config.name }.example.workers.dev\nCurrent Version ID: 00000000-0000-0000-0000-000000000000\n` );
+} else {
+	fail( `the test's wrangler does not answer: ${ args.join( ' ' ) }` );
+}
