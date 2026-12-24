@@ -3,8 +3,8 @@ name: ci
 # The project's own checks: lint, typecheck, the tests and a dry-run build of
 # the Worker. The tests run the core and the hosted server inside workerd
 # (the runtime Cloudflare runs) and the stdio program on Node, with Google
-# and GitHub answered by the tests. Nothing is deployed or published from
-# GitHub, and no Cloudflare or npm credential lives here.
+# and GitHub answered by the tests. Nothing is deployed from GitHub, and
+# no Cloudflare or npm credential lives here; release.yml publishes to npm.
 
 on:
   pull_request:

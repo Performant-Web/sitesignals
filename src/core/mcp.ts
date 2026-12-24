@@ -8,7 +8,7 @@ import { GoogleError } from './google.js';
 import { InvalidInput, type Module } from './tool.js';
 
 export const NAME = 'sitesignals';
-export const VERSION = '0.1.0';
+export const VERSION = '0.2.0';
 
 export interface CallLog {
 	event: 'tool';

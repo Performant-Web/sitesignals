@@ -17,7 +17,7 @@ An MCP server that gives an AI agent what Google knows about a site. It answers 
 - **Logs never hold a token or a key.** One JSON line per tool call (tool, parameters, who, time, duration, Google's status), per sign-in and per failure (`"event":"error"`, with where it happened).
 - **One module per folder** under `src/core/`, registered in `src/core/index.ts`. A tool outside `search-console` starts with its module's name (`ga4_run_report`); a name used twice stops the deployment from starting. A tool that is one API method also takes `fields`, Google's partial response. Google product names are used only to describe ("for Google Search Console"), never in the project's own names.
 - **Boring.** Dependencies: the MCP SDK, Hono, and Cloudflare's OAuth library for the Workers entry. A new one needs its reason in the pull request.
-- **Not published.** `package.json` stays `"private": true` until the publishing issue. Do not run `npm publish`.
+- **Published only by the release workflow** (`.github/workflows/release.yml`), when Mike publishes a GitHub release whose tag is `v` and the version. Never run `npm publish` by hand or from an agent. `version` in `package.json` and `VERSION` in `src/core/mcp.ts` are one number: a test compares them.
 - **Every code change is high risk** (`.github/labeler.yml`): this holds a Google key and signs people in. Mike approves each pull request.
 
 ## Layout
@@ -62,5 +62,7 @@ wrangler.jsonc            the Workers settings, the same for every deployment
 - A new module needs a row in `BUDGET` in `test/core/tools.test.ts` (the characters its tools may send the agent), `consent`, `access()`, `question` and `recipes` if it answers one of the four and, where Google's 403 has a fix, `hint()`; `test/fixtures/fake-google.mjs` answers for it.
 - A change to sign-in needs a test through `worker.fetch` (`test/server/worker.test.ts`). Its "as deployed" tests go through workerd's own dispatch instead, with the execution context Cloudflare gives; a change to how the entry, the OAuth library and the endpoint are joined needs one there.
 - A change to `bin/stdio.mjs` needs a test in `test/stdio.test.mjs`; one to `bin/verify.mjs` or `bin/lib/verify.mjs`, in `test/verify.test.mjs`; one to `bin/setup.mjs` or `bin/lib/postmaster.mjs`, in `test/setup.test.mjs`. A new module's APIs go in `APIS` in `bin/setup.mjs`, and its section (what it reads, its APIs, where the email is added, its tools and limits) goes under Modules in `README.md`.
+
+A release is a pull request that changes the version in both places, then a GitHub release for the tag `v<version>`, published by Mike.
 
 Nothing is deployed from GitHub. Deploys are `npx wrangler deploy` by the deployment's owner, or Workers Builds in their own Cloudflare account.

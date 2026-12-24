@@ -34,7 +34,7 @@ This makes a Google Cloud project with a *service account*: a Google identity fo
 2. Paste this into the terminal, with your own domain in place of `example.com`, and press Enter:
 
    ```
-   npx -y github:Performant-Web/sitesignals setup --domain example.com
+   npx -y sitesignals setup --domain example.com
    ```
 
    If your property in Search Console is a URL prefix (it shows as `https://example.com/`, not `example.com`), use `--url https://example.com/` instead.
@@ -133,14 +133,14 @@ For a client on your own computer (Claude Desktop, Claude Code, Cursor, Codex) w
   "mcpServers": {
     "sitesignals": {
       "command": "npx",
-      "args": ["-y", "github:Performant-Web/sitesignals"],
+      "args": ["-y", "sitesignals"],
       "env": { "GOOGLE_SERVICE_ACCOUNT_KEY": "/path/to/sitesignals-key.json" }
     }
   }
 }
 ```
 
-It needs Node.js 22 or newer. sitesignals is not on npm yet, so the program runs straight from this repo; it becomes `npx sitesignals` once it is published. Your client starts it, and it stops when the client does.
+It needs Node.js 22 or newer. `npx` fetches [sitesignals from npm](https://www.npmjs.com/package/sitesignals), published from this repo by its release workflow, with no token stored anywhere. Your client starts it, and it stops when the client does.
 
 ## Modules
 
