@@ -136,7 +136,7 @@ describe( 'the ga4 gate', () => {
 
 	it( 'refuses a property it cannot read, fetching nothing but the list', async () => {
 		const { net, call } = await setup();
-		expect( text( await call( 'ga4_run_report', { property: 'properties/999' } ) ) ).toBe( `Refused. property: "properties/999" is not a GA4 property this service account can read, so nothing was asked about it. It can read: ${ GA4_PROPERTIES.join( ', ' ) }. Add ${ SERVICE_ACCOUNT } in Google Analytics: Admin, Property access management, Add users, with the role Viewer. The Google Analytics Data API and the Google Analytics Admin API must also be enabled in the service account's Cloud project (sitesignals setup --modules search-console,ga4 turns them on).` );
+		expect( text( await call( 'ga4_run_report', { property: 'properties/999' } ) ) ).toBe( `Refused. property: "properties/999" is not a GA4 property this service account can read, so nothing was asked about it. It can read: ${ GA4_PROPERTIES.join( ', ' ) }. Add ${ SERVICE_ACCOUNT } in Google Analytics: Admin, Property access management, Add users, with the role Viewer. The Google Analytics Data API and the Google Analytics Admin API must also be enabled in the service account's Cloud project (sitesignals setup turns them on).` );
 		expect( asked( net ) ).toEqual( [] );
 	} );
 
@@ -195,7 +195,7 @@ describe( 'ga4 errors', () => {
 		const { logs, call } = await setup( [ [ ':runReport', json( { error: { code: 403, message: 'User does not have sufficient permissions for this property.', status: 'PERMISSION_DENIED' } }, 403 ) ] ] );
 		const result = await call( 'ga4_run_report', { property: PROPERTY } );
 		expect( result.isError ).toBe( true );
-		expect( text( result ) ).toBe( `properties.runReport: Google answered 403 PERMISSION_DENIED: User does not have sufficient permissions for this property. The service account may not have access to this property, or an API may be off. Add ${ SERVICE_ACCOUNT } in Google Analytics: Admin, Property access management, Add users, with the role Viewer. The Google Analytics Data API and the Google Analytics Admin API must also be enabled in the service account's Cloud project (sitesignals setup --modules search-console,ga4 turns them on).` );
+		expect( text( result ) ).toBe( `properties.runReport: Google answered 403 PERMISSION_DENIED: User does not have sufficient permissions for this property. The service account may not have access to this property, or an API may be off. Add ${ SERVICE_ACCOUNT } in Google Analytics: Admin, Property access management, Add users, with the role Viewer. The Google Analytics Data API and the Google Analytics Admin API must also be enabled in the service account's Cloud project (sitesignals setup turns them on).` );
 		expect( logs[ 0 ] ).toMatchObject( { tool: 'ga4_run_report', ok: false, google: 403 } );
 	} );
 
@@ -211,7 +211,7 @@ describe( 'ga4 errors', () => {
 } );
 
 describe( 'ga4 access', () => {
-	const HOW = `Add ${ SERVICE_ACCOUNT } in Google Analytics: Admin, Property access management, Add users, with the role Viewer. The Google Analytics Data API and the Google Analytics Admin API must also be enabled in the service account's Cloud project (sitesignals setup --modules search-console,ga4 turns them on).`;
+	const HOW = `Add ${ SERVICE_ACCOUNT } in Google Analytics: Admin, Property access management, Add users, with the role Viewer. The Google Analytics Data API and the Google Analytics Admin API must also be enabled in the service account's Cloud project (sitesignals setup turns them on).`;
 	const ga4Row = async ( routes: Parameters<typeof fakeFetch>[ 0 ] = [] ): Promise<unknown> => {
 		const { call } = await setup( routes );
 		return ( data( await call( 'access', {} ) ).modules as { module: string }[] ).find( ( m ) => m.module === 'ga4' );
@@ -223,6 +223,14 @@ describe( 'ga4 access', () => {
 
 	it( 'says what to add where when it can read none', async () => {
 		expect( await ga4Row( [ [ SUMMARIES_ROUTE, json( {} ) ] ] ) ).toEqual( { module: 'ga4', on: true, resource: 'property', listTool: 'ga4_properties', canRead: [], howToAdd: HOW } );
+	} );
+
+	it( 'starts by default with no property to read: ga4_properties answers with an empty list', async () => {
+		const net = fakeFetch( [ [ 'oauth2.googleapis.com/token', googleToken() ], [ SUMMARIES_ROUTE, json( {} ) ] ] );
+		const modules = loadModules( { serviceAccountKey: await serviceAccountKey(), fetcher: net.fetch } );
+		const result = await callTool( 'ga4_properties', {}, { modules, login: 'octocat', log: () => undefined } );
+		expect( result.isError ).toBeUndefined();
+		expect( data( result ) ).toEqual( { accountSummaries: [] } );
 	} );
 
 	it( 'says the same, with Google\'s words, when the Admin API is off', async () => {

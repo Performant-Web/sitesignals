@@ -17,8 +17,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 const ROOT = fileURLToPath( new URL( '..', import.meta.url ) );
 const BIN = join( ROOT, 'bin/stdio.mjs' );
 const FAKE = join( ROOT, 'test/fixtures/fake-google.mjs' );
-const TOOLS = [ 'sites', 'search_analytics', 'compare_periods', 'page_history', 'top_movers', 'inspect_url', 'sitemaps_list', 'sitemaps_submit', 'access' ];
+const SEARCH_CONSOLE_TOOLS = [ 'sites', 'search_analytics', 'compare_periods', 'page_history', 'top_movers', 'inspect_url', 'sitemaps_list', 'sitemaps_submit' ];
 const GA4_TOOLS = [ 'ga4_properties', 'ga4_run_report', 'ga4_run_realtime_report', 'ga4_check_compatibility', 'ga4_metadata', 'ga4_key_events' ];
+// With MODULES left out and no GOOGLE_API_KEY.
+const TOOLS = [ ...SEARCH_CONSOLE_TOOLS, ...GA4_TOOLS, 'pagespeed_run', 'access' ];
 
 let dir;
 let keyJson;
@@ -76,6 +78,13 @@ describe( 'sitesignals over stdio', () => {
 		const { client, stderr } = await start( { GOOGLE_SERVICE_ACCOUNT_KEY: keyFile } );
 		expect( client.getServerVersion() ).toMatchObject( { name: 'sitesignals', version: '0.1.0' } );
 		expect( client.getInstructions() ).toMatch( /Call sites first/ );
+		// The questions it starts with are the README's, word for word.
+		const questions = client.getInstructions().split( '\n\n' )[ 0 ].split( '\n' ).slice( 1 ).map( ( line ) => line.slice( 2, line.indexOf( '?' ) + 1 ) );
+		expect( questions ).toHaveLength( 3 );
+		const readme = readFileSync( join( ROOT, 'README.md' ), 'utf8' );
+		for ( const question of questions ) {
+			expect( readme ).toContain( question );
+		}
 		expect( ( await client.listTools() ).tools.map( ( t ) => t.name ) ).toEqual( TOOLS );
 
 		const sites = await client.callTool( { name: 'sites', arguments: {} } );
@@ -124,10 +133,10 @@ describe( 'sitesignals over stdio', () => {
 } );
 
 describe( 'sitesignals with ga4 on', () => {
-	it( 'lists its six tools after search-console\'s, and runs a report on a property it can read', async () => {
+	it( 'lists only the modules MODULES names, and runs a report on a property it can read', async () => {
 		const { client } = await start( { GOOGLE_SERVICE_ACCOUNT_KEY: keyFile, MODULES: 'search-console,ga4' } );
 		const names = ( await client.listTools() ).tools.map( ( t ) => t.name );
-		expect( names ).toEqual( [ ...TOOLS.filter( ( n ) => n !== 'access' ), ...GA4_TOOLS, 'access' ] );
+		expect( names ).toEqual( [ ...SEARCH_CONSOLE_TOOLS, ...GA4_TOOLS, 'access' ] );
 		const report = await client.callTool( { name: 'ga4_run_report', arguments: { property: 'properties/123456', dimensions: [ { name: 'country' } ], metrics: [ { name: 'sessions' } ] } } );
 		expect( report.isError ).toBeFalsy();
 		expect( JSON.parse( report.content[ 0 ].text ) ).toMatchObject( { rowCount: 1, asked: { dimensions: [ { name: 'country' } ], metrics: [ { name: 'sessions' } ], dateRanges: [ { startDate: '28daysAgo', endDate: 'yesterday' } ] } } );

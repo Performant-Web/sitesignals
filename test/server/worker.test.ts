@@ -19,8 +19,10 @@ import worker from '../../src/server/workers.js';
 import { ACCOUNT_SUMMARIES, SITES, SITES_ROUTE, SUMMARIES_ROUTE, accountSummaries, fakeFetch, googleToken, json, serviceAccountKey, sitesList, type FakeFetch } from '../helpers.js';
 
 const ORIGIN = 'https://signals.example.com';
-const TOOLS = [ 'sites', 'search_analytics', 'compare_periods', 'page_history', 'top_movers', 'inspect_url', 'sitemaps_list', 'sitemaps_submit', 'access' ];
+const SEARCH_CONSOLE_TOOLS = [ 'sites', 'search_analytics', 'compare_periods', 'page_history', 'top_movers', 'inspect_url', 'sitemaps_list', 'sitemaps_submit' ];
 const GA4_TOOLS = [ 'ga4_properties', 'ga4_run_report', 'ga4_run_realtime_report', 'ga4_check_compatibility', 'ga4_metadata', 'ga4_key_events' ];
+// With MODULES left out and no GOOGLE_API_KEY.
+const TOOLS = [ ...SEARCH_CONSOLE_TOOLS, ...GA4_TOOLS, 'pagespeed_run', 'access' ];
 const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
 
 let net: FakeFetch;
@@ -255,13 +257,12 @@ describe( 'the MCP endpoint', () => {
 		expect( list.result.tools.find( ( t ) => t.name === 'sitemaps_delete' )?.annotations.destructiveHint ).toBe( true );
 	} );
 
-	it( 'offers the six ga4 tools when MODULES turns it on, and answers one', async () => {
+	it( 'offers only the modules MODULES names, and answers a ga4 tool', async () => {
 		const { access_token: token } = await tokens();
 		const on = { ...testEnv, MODULES: 'search-console,ga4' };
 		const list = await ( await mcp( 'tools/list', {}, token, on ) ).json() as { result: { tools: { name: string }[] } };
 		const names = list.result.tools.map( ( t ) => t.name );
-		expect( names.filter( ( n ) => n.startsWith( 'ga4_' ) ) ).toEqual( GA4_TOOLS );
-		expect( names.filter( ( n ) => ! n.startsWith( 'ga4_' ) ) ).toEqual( TOOLS );
+		expect( names ).toEqual( [ ...SEARCH_CONSOLE_TOOLS, ...GA4_TOOLS, 'access' ] );
 		const call = await ( await mcp( 'tools/call', { name: 'ga4_properties', arguments: {} }, token, on ) ).json() as { result: { content: { text: string }[] } };
 		expect( JSON.parse( call.result.content[ 0 ]!.text ) ).toEqual( { accountSummaries: ACCOUNT_SUMMARIES } );
 		expect( logs.find( ( l ) => l.event === 'tool' ) ).toMatchObject( { tool: 'ga4_properties', login: 'octocat', google: 200, ok: true } );
@@ -631,6 +632,8 @@ describe( 'sign-in', () => {
 		expect( consentHtml ).toContain( '<strong>claude.ai</strong>' );
 		// What it will be able to do comes from the modules that are on.
 		expect( consentHtml ).toContain( '<p>It will be able to read every Search Console property this server&#39;s Google service account has been added to: search numbers, index status and sitemaps. Submitting a sitemap asks for confirmation each time.</p>' );
+		expect( consentHtml ).toContain( '<p>It will be able to read Google Analytics for every GA4 property' );
+		expect( consentHtml ).toContain( '<p>It will be able to run Google&#39;s PageSpeed Insights' );
 	} );
 
 	it( 'refuses any other GitHub login, logs it and stores nothing about it', async () => {

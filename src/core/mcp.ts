@@ -74,10 +74,23 @@ export async function callTool( name: string, args: Record<string, unknown>, { m
 	}
 }
 
+// What the client's model reads first: the questions the modules that are on
+// answer, each with where to start. Two modules can share one question.
+export function instructions( modules: Module[] ): string {
+	const first = new Map<string, string[]>();
+	for ( const { question } of modules ) {
+		if ( question ) {
+			first.set( question.ask, [ ...( first.get( question.ask ) ?? [] ), question.first ] );
+		}
+	}
+	const questions = [ ...first ].map( ( [ ask, tools ] ) => `- ${ ask } Start with ${ tools.join( '; then ' ) }.` );
+	return [ ...( questions.length ? [ [ 'This server answers these questions about a site:', ...questions ].join( '\n' ) ] : [] ), ...modules.map( ( m ) => m.instructions ) ].join( '\n\n' );
+}
+
 export function createServer( deps: McpDeps ): Server {
 	const server = new Server( { name: NAME, version: VERSION }, {
 		capabilities: { tools: {} },
-		instructions: deps.modules.map( ( m ) => m.instructions ).join( '\n\n' ),
+		instructions: instructions( deps.modules ),
 	} );
 	server.setRequestHandler( ListToolsRequestSchema, () => ( {
 		tools: deps.modules.flatMap( ( m ) => m.tools ).map( ( t ) => ( {

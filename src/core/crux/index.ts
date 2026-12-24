@@ -3,13 +3,15 @@
 // not the service account; loadModules refuses it without the key.
 
 import { keyedApi } from '../google.js';
-import type { Module, ModuleDeps } from '../tool.js';
-import { tools } from './tools.js';
+import { QUESTIONS, type Module, type ModuleDeps } from '../tool.js';
+import { RECIPES, tools } from './tools.js';
 
 export function cruxModule( { apiKey, fetcher }: ModuleDeps ): Module {
 	const api = keyedApi( { apiKey, fetcher } );
 	return {
 		name: 'crux',
+		question: { ask: QUESTIONS.speed, first: 'crux_query with the site\'s origin, for real users' },
+		recipes: RECIPES,
 		instructions: 'Chrome UX Report (CrUX): Core Web Vitals and other speed metrics from real Chrome users, for any origin or URL, not only this deployment\'s sites. crux_query gives the last 28 days; crux_history the same week by week, for up to 40 weeks. A 404 means Google has too little Chrome traffic for that page: try the origin.',
 		consent: 'It will be able to look up Chrome\'s public real-user speed data for any site.',
 		tools: tools( api ),

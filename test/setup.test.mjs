@@ -20,6 +20,8 @@ const NODE_DIR = dirname( process.execPath );
 const ID = 'sitesignals-test01';
 const EMAIL = `sitesignals@${ ID }.iam.gserviceaccount.com`;
 const APIS = [ 'searchconsole.googleapis.com', 'siteverification.googleapis.com' ];
+// With --modules left out: every module that answers a question.
+const DEFAULT_APIS = [ ...APIS, 'analyticsdata.googleapis.com', 'analyticsadmin.googleapis.com', 'chromeuxreport.googleapis.com', 'apikeys.googleapis.com', 'pagespeedonline.googleapis.com' ];
 
 let dir;
 let keyOut;
@@ -51,12 +53,20 @@ describe( 'bin/setup.mjs', () => {
 	it( 'makes the project, the APIs, the service account and the key on a first run, in that order', () => {
 		const result = run( [ '--project', ID, '--key-out', keyOut ] );
 		expect( result.status, said( result ) ).toBe( 0 );
-		expect( changes() ).toEqual( [ 'projects create', 'services enable', 'iam service-accounts create sitesignals', 'iam service-accounts keys create' ] );
-		expect( calls().find( ( c ) => c[ 1 ] === 'enable' ) ).toEqual( [ 'services', 'enable', ...APIS, `--project=${ ID }` ] );
+		expect( changes() ).toEqual( [ 'projects create', 'services enable', 'iam service-accounts create sitesignals', 'iam service-accounts keys create', 'services api-keys' ] );
+		expect( calls().find( ( c ) => c[ 1 ] === 'enable' ) ).toEqual( [ 'services', 'enable', ...DEFAULT_APIS, `--project=${ ID }` ] );
 		expect( calls().find( ( c ) => c[ 1 ] === 'service-accounts' && c[ 2 ] === 'create' ) ).toEqual( [ 'iam', 'service-accounts', 'create', 'sitesignals', '--display-name=sitesignals', `--project=${ ID }` ] );
 		expect( result.stdout ).toContain( `service account  ${ EMAIL }` );
 		expect( result.stdout ).toContain( 'https://deploy.workers.cloudflare.com/?url=https://github.com/Performant-Web/sitesignals' );
 		expect( result.stdout ).toContain( `gcloud projects delete ${ ID }` );
+		expect( result.stdout ).toContain( 'as a Secret named GOOGLE_API_KEY' );
+	} );
+
+	it( 'has the same modules by default as a deployment that leaves MODULES out', async () => {
+		const { DEFAULT_MODULES } = await import( '../bin/setup.mjs' );
+		const { loadModules } = await import( '../dist/core/index.js' );
+		const key = JSON.stringify( { type: 'service_account', client_email: EMAIL, private_key: '-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----' } );
+		expect( [ ...DEFAULT_MODULES, 'core' ] ).toEqual( loadModules( { serviceAccountKey: key, apiKey: 'x' } ).map( ( m ) => m.name ) );
 	} );
 
 	it( 'writes the key as one line, readable only by its owner, and never shows it', () => {
@@ -91,7 +101,7 @@ describe( 'bin/setup.mjs', () => {
 		state( { signedIn: true, projects: [ ID ] } );
 		const result = run( [ '--key-out', keyOut ] );
 		expect( result.status, said( result ) ).toBe( 0 );
-		expect( changes() ).toEqual( [ 'services enable', 'iam service-accounts create sitesignals', 'iam service-accounts keys create' ] );
+		expect( changes() ).toEqual( [ 'services enable', 'iam service-accounts create sitesignals', 'iam service-accounts keys create', 'services api-keys' ] );
 	} );
 
 	it( 'makes a new project id when there is none to find', () => {
@@ -117,7 +127,7 @@ describe( 'bin/setup.mjs', () => {
 		expect( google() ).toEqual( [] );
 		expect( existsSync( keyOut ) ).toBe( false );
 		expect( result.stdout ).toContain( `gcloud projects create ${ ID } --name=sitesignals` );
-		expect( result.stdout ).toContain( `gcloud services enable ${ APIS.join( ' ' ) } --project=${ ID }` );
+		expect( result.stdout ).toContain( `gcloud services enable ${ DEFAULT_APIS.join( ' ' ) } --project=${ ID }` );
 		expect( result.stdout ).toContain( 'gcloud iam service-accounts keys create' );
 	} );
 
@@ -256,13 +266,17 @@ describe( 'bin/setup.mjs', () => {
 		expect( result.stdout ).toContain( 'run this again with --domain example.com' );
 		expect( result.stdout ).toContain( `add ${ EMAIL } by hand in Search Console` );
 		expect( google() ).toEqual( [] );
-		expect( result.stdout ).not.toContain( 'Google Analytics access' );
+		expect( result.stdout ).toContain( 'Google Analytics access' );
+		const alone = run( [ '--project', ID, '--key-out', keyOut, '--modules', 'search-console' ] );
+		expect( alone.stdout ).not.toContain( 'Google Analytics access' );
 	} );
 
 	it( 'downloads the key through cloudshell in Cloud Shell', () => {
 		const result = run( [ '--project', ID, '--key-out', keyOut ], { env: { CLOUD_SHELL: 'true' } } );
 		expect( result.status, said( result ) ).toBe( 0 );
-		expect( calls().at( -1 ) ).toEqual( [ 'cloudshell', 'download', keyOut ] );
+		// Both files, and the key file before the API key is even made.
+		expect( calls().filter( ( c ) => c[ 0 ] === 'cloudshell' ).map( ( c ) => c[ 2 ] ) ).toEqual( [ keyOut, expect.stringMatching( /sitesignals-api-key\.txt$/ ) ] );
+		expect( calls().findIndex( ( c ) => c[ 0 ] === 'cloudshell' ) ).toBeLessThan( calls().findIndex( ( c ) => c[ 1 ] === 'api-keys' ) );
 		expect( result.stdout ).not.toContain( 'pbcopy' );
 	} );
 

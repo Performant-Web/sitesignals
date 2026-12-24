@@ -4,9 +4,9 @@
 // core as the hosted server; the only things read here are the settings.
 //
 //   GOOGLE_SERVICE_ACCOUNT_KEY   the service account's JSON key, or the path of the key file
-//   MODULES                      optional, default search-console
+//   MODULES                      optional; left out, every module that answers a question
 //   ALLOW_WRITES                 optional, "true" switches on sitemaps_delete
-//   GOOGLE_API_KEY               optional, an API key: crux needs one
+//   GOOGLE_API_KEY               optional, an API key for crux and pagespeed
 //
 // stdout carries the protocol, so everything said to a person goes to stderr.
 
@@ -14,7 +14,7 @@ import { readFile } from 'node:fs/promises';
 import process from 'node:process';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 
-const HELP = `sitesignals: Google Search Console for your AI agent, over stdio.
+const HELP = `sitesignals: what Google knows about your site, for your AI agent, over stdio.
 
 Usage: sitesignals            start the MCP server (your client runs this)
        sitesignals setup      the Google side in one command: project, APIs, service account,
@@ -24,9 +24,10 @@ Usage: sitesignals            start the MCP server (your client runs this)
 
 Settings (environment variables):
   GOOGLE_SERVICE_ACCOUNT_KEY   required: the service account's JSON key, or the path of the key file
-  MODULES                      default search-console
+  MODULES                      which modules are on, such as search-console,ga4. Left out:
+                               search-console, ga4, pagespeed, and crux with GOOGLE_API_KEY
   ALLOW_WRITES                 "true" switches on sitemaps_delete
-  GOOGLE_API_KEY               an API key, for crux (required there)
+  GOOGLE_API_KEY               an API key, for crux (on only with it) and pagespeed
 
 sitesignals setup --domain example.com also gives the service account access
 to that Search Console property. Or add its email by hand, in the property's

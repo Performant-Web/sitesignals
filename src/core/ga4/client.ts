@@ -61,7 +61,7 @@ export function forgetProperties(): void {
 
 export function ga4( { credential, fetcher = fetch, now = Date.now }: { credential: Credential; fetcher?: Fetch; now?: () => number } ): Ga4 {
 	const api = googleApi( { credential, scope: SCOPE, fetcher } );
-	const howToAdd = `Add ${ credential.email } in Google Analytics: Admin, Property access management, Add users, with the role Viewer. The Google Analytics Data API and the Google Analytics Admin API must also be enabled in the service account's Cloud project (sitesignals setup --modules search-console,ga4 turns them on).`;
+	const howToAdd = `Add ${ credential.email } in Google Analytics: Admin, Property access management, Add users, with the role Viewer. The Google Analytics Data API and the Google Analytics Admin API must also be enabled in the service account's Cloud project (sitesignals setup turns them on).`;
 
 	async function summaries( fresh = false ): Promise<AccountSummary[]> {
 		const cached = listed.get( api.email );

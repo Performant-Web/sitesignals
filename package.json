@@ -2,7 +2,7 @@
   "name": "sitesignals",
   "version": "0.1.0",
   "private": true,
-  "description": "Every signal Google has about your site, in your AI agent: an MCP server for Google Search Console, deployed to your own Cloudflare account or run locally over stdio.",
+  "description": "Every signal Google has about your site, in your AI agent: an MCP server for Google Search Console, Google Analytics and page speed, deployed to your own Cloudflare account or run locally over stdio.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -26,9 +26,6 @@
       },
       "ALLOWED_GITHUB_LOGIN": {
         "description": "Your GitHub username, for example octocat. The only account that can sign in to this server."
-      },
-      "MODULES": {
-        "description": "Which Google products are on. Leave it as search-console, or make it search-console,ga4 for Google Analytics 4 too (the README says what to add in Analytics)."
       },
       "ALLOW_WRITES": {
         "description": "Leave as false. true switches on the tools that remove things at Google."

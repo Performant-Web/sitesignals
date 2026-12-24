@@ -1,9 +1,12 @@
 # sitesignals
 
-An MCP server that gives an AI agent what Google knows about a site. Search Console today; the other modules in the README's table are planned. One core, two entries: a hosted server (Cloudflare Workers first) and a local program over stdio (`npx sitesignals`). `README.md` is the spec; the decisions behind it are in [sitesignals#1](https://github.com/Performant-Web/sitesignals/issues/1). Org-wide rules are in the [factory](https://github.com/Performant-Web/factory): `PRINCIPLES.md`, `RISK.md`, `DECISIONS.md`.
+An MCP server that gives an AI agent what Google knows about a site. It answers four questions (README, What you can ask); each module is there to answer one. One core, two entries: a hosted server (Cloudflare Workers first) and a local program over stdio (`npx sitesignals`). `README.md` is the spec; the decisions behind it are in [sitesignals#1](https://github.com/Performant-Web/sitesignals/issues/1). Org-wide rules are in the [factory](https://github.com/Performant-Web/factory): `PRINCIPLES.md`, `RISK.md`, `DECISIONS.md`.
 
 ## Rules
 
+- **Four questions first.** Which searches bring people and what is changing; how many visitors, from where, and did they convert; is Gmail treating our email as spam; is the site fast for real users and what slows it. A module that answers none of them is a bonus (no `question` in its `Module`): off unless `MODULES` names it.
+- **A tool earns its place.** Every tool is sent to the agent with every conversation. One that duplicates another, or that no question needs, is not added; each module's tool list stays under its budget (`test/core/tools.test.ts`).
+- **Recipes are guidance.** The common requests are data (`RECIPES`), written in the tool's description and run in a test. Nothing checks a request against them.
 - **The core runs anywhere.** `src/core/` uses web standard APIs only (`fetch`, Web Crypto) and the MCP SDK. No `node:` imports, no Workers APIs, no Hono. `tsconfig.lib.json` builds it without Node or Workers types and a lint rule bans the imports, so a slip fails `npm run check`.
 - **Thin pass-through.** A tool that is an API method takes that method's own request fields. Validate fields, fill only the ones left out, return Google's answer as it came. The conveniences (`compare_periods`, `page_history`, `top_movers`) are a few `search_analytics` calls joined; they add arithmetic, never opinions. The one stated exception: `pagespeed_run` asks Google for a compact answer when `fields` is left out (`fields: "*"` gets all of it), because the full one is too big for a tool call.
 - **A tool that reads private data takes its module's resource, and one the credential cannot list is refused.** `siteUrl` for Search Console, read through `allowed()` in `src/core/search-console/client.ts`; each module has its own list and its own gate. A tool that reads public data takes any URL. A test lists every tool as gated or not, and fails for one that is missing.
@@ -51,7 +54,7 @@ wrangler.jsonc            the Workers settings, the same for every deployment
 
 - A change to a tool needs a test that it passes fields through unchanged and rejects bad ones by Google's field name.
 - A new tool needs to be in one of the two tables in `test/core/tools.test.ts`: `GATED`, with the resource it takes and a request to refuse, or `UNGATED`, with the reason. The test fails until it is.
-- A new module needs a row in `BUDGET` in `test/core/tools.test.ts` (the characters its tools may send the agent), `consent`, `access()` and, where Google's 403 has a fix, `hint()`; `test/fixtures/fake-google.mjs` answers for it.
+- A new module needs a row in `BUDGET` in `test/core/tools.test.ts` (the characters its tools may send the agent), `consent`, `access()`, `question` and `recipes` if it answers one of the four and, where Google's 403 has a fix, `hint()`; `test/fixtures/fake-google.mjs` answers for it.
 - A change to sign-in needs a test through `worker.fetch` (`test/server/worker.test.ts`). Its "as deployed" tests go through workerd's own dispatch instead, with the execution context Cloudflare gives; a change to how the entry, the OAuth library and the endpoint are joined needs one there.
 - A change to `bin/stdio.mjs` needs a test in `test/stdio.test.mjs`; one to `bin/verify.mjs` or `bin/lib/verify.mjs`, in `test/verify.test.mjs`; one to `bin/setup.mjs`, in `test/setup.test.mjs`. A new module's APIs go in `APIS` in `bin/setup.mjs`, and its section (what it reads, its APIs, where the email is added, its tools and limits) goes under Modules in `README.md`.
 

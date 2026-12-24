@@ -35,8 +35,37 @@ export interface Access {
 	note?: string;
 }
 
+// The questions sitesignals exists to answer. README.md has them word for word.
+export const QUESTIONS = {
+	searches: 'Which searches bring people to our site, and what\'s rising or falling?',
+	visitors: 'How many visitors, from which campaigns and channels, and did they convert?',
+	speed: 'Is our site fast for real users, and what slows it?',
+};
+
+// One common request, written out: the question in a few words, and the
+// arguments that answer it (without the siteUrl or property). It is guidance:
+// nothing is checked against it. Tool descriptions are built from these, and
+// a test runs each one.
+export interface Recipe {
+	ask: string;
+	tool: string;
+	args: Record<string, unknown>;
+	// What to read in the answer.
+	note?: string;
+}
+
+// The recipes of one tool, as its description says them.
+export function recipeText( list: Recipe[], tool: string ): string {
+	const own = list.filter( ( r ) => r.tool === tool ).map( ( { ask, args, note } ) => `${ ask }: ${ JSON.stringify( args ) }${ note ? ` (${ note })` : '' }` );
+	return `Common requests: ${ own.join( '. ' ) }.`;
+}
+
 export interface Module {
 	name: string;
+	// The question this module answers and the tools to call first for it. A
+	// module without one is a bonus: off unless MODULES names it.
+	question?: { ask: string; first: string };
+	recipes?: Recipe[];
 	// One or two sentences for the MCP client about how to use these tools.
 	instructions: string;
 	// One sentence for the consent page: what signing in lets the client do

@@ -7,7 +7,7 @@
 // response.
 
 import { addDays, daysBetween, settledDate } from '../dates.js';
-import { InvalidInput, date, enumOf, fieldsProperty, httpUrl, integer, known, oneOf, selector, text, type Tool } from '../tool.js';
+import { InvalidInput, date, enumOf, fieldsProperty, httpUrl, integer, known, oneOf, recipeText, selector, text, type Recipe, type Tool } from '../tool.js';
 import type { SearchConsole } from './client.js';
 import { compareRows, movers, previousPeriod, type Period } from './compare.js';
 
@@ -34,6 +34,13 @@ const LIMITS = 'Limits: Search Console keeps about 16 months; the newest two day
 const SAME = 'Values and limits are as in search_analytics; where Google sends no position, it is null.';
 const SITE = 'siteUrl is one of the properties the sites tool lists, written exactly as listed.';
 const TOP_ROWS = 'Each period is its own top rows by clicks, so something missing from one period (null) either had no impressions or fell below rowLimit there.';
+
+export const RECIPES: Recipe[] = [
+	{ ask: 'Which searches bring people', tool: 'search_analytics', args: { dimensions: [ 'query' ] } },
+	{ ask: 'Which pages they land on', tool: 'search_analytics', args: { dimensions: [ 'page' ] } },
+	{ ask: 'Which searches are rising or falling', tool: 'top_movers', args: { dimension: 'query', days: 28 } },
+	{ ask: 'Which pages are rising or falling', tool: 'top_movers', args: { dimension: 'page', days: 28 } },
+];
 
 const siteUrl = { type: 'string', description: 'The property, exactly as the sites tool lists it: sc-domain:example.com or https://example.com/.' };
 
@@ -237,7 +244,7 @@ export function tools( sc: SearchConsole, { allowWrites }: { allowWrites: boolea
 		},
 		{
 			name: 'search_analytics',
-			description: `Search Console performance numbers (searchanalytics.query): clicks, impressions, CTR and average position, grouped by any of Google's dimensions (date, hour, query, page, country, device, searchAppearance, brandedClassification), for any search type and scope. The fields are the API's own request body; a value is sent exactly as given. Left out: endDate is two days ago, startDate is 27 days before endDate, type is web (unless searchType is given), rowLimit is 1000. Page through results with startRow (rowLimit at most 25000); an answer with fewer rows than rowLimit is the last page. ${ LIMITS } ${ SITE }`,
+			description: `Search Console performance numbers (searchanalytics.query): clicks, impressions, CTR and average position, grouped by any of Google's dimensions (date, hour, query, page, country, device, searchAppearance, brandedClassification), for any search type and scope. The fields are the API's own request body; a value is sent exactly as given. Left out: endDate is two days ago, startDate is 27 days before endDate, type is web (unless searchType is given), rowLimit is 1000. Page through results with startRow (rowLimit at most 25000); an answer with fewer rows than rowLimit is the last page. ${ recipeText( RECIPES, 'search_analytics' ) } For what is rising or falling, use top_movers; for one page over time, page_history; for two periods side by side, compare_periods. ${ LIMITS } ${ SITE }`,
 			inputSchema: {
 				type: 'object',
 				additionalProperties: false,
@@ -352,7 +359,7 @@ export function tools( sc: SearchConsole, { allowWrites }: { allowWrites: boolea
 		},
 		{
 			name: 'top_movers',
-			description: `What gained and what lost the most: the last days against the same number of days before them, for pages, queries or any other dimension but date and hour, by clicks or by impressions. Two search_analytics calls. Left out: dimension is page, days is 7, the period ends two days ago, metric is clicks, limit is 10. ${ TOP_ROWS } ${ SAME } ${ SITE }`,
+			description: `What gained and what lost the most: the last days against the same number of days before them, for pages, queries or any other dimension but date and hour, by clicks or by impressions. Two search_analytics calls. Left out: dimension is page, days is 7, the period ends two days ago, metric is clicks, limit is 10. ${ recipeText( RECIPES, 'top_movers' ) } ${ TOP_ROWS } ${ SAME } ${ SITE }`,
 			inputSchema: {
 				type: 'object',
 				additionalProperties: false,

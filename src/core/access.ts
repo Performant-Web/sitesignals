@@ -6,11 +6,9 @@
 import type { Credential } from './google.js';
 import { known, type Module, type Tool } from './tool.js';
 
-const turnOn = ( name: string ): string => `Add ${ name } to MODULES and deploy (hosted: MODULES in wrangler.jsonc; local: the MODULES environment variable).`;
-
 // `modules` are the ones that are on; `off` names the ones this version has
-// and the deployment left out.
-export function coreModule( { credential, modules, off }: { credential: Credential; modules: Module[]; off: string[] } ): Module {
+// and the deployment does not have on, each with how to turn it on.
+export function coreModule( { credential, modules, off }: { credential: Credential; modules: Module[]; off: { name: string; turnOn: string }[] } ): Module {
 	// The highest status any module's list call got, for the log line.
 	let status = 0;
 
@@ -31,7 +29,7 @@ export function coreModule( { credential, modules, off }: { credential: Credenti
 					status = Math.max( status, module.lastStatus() );
 				}
 			} ) );
-			return { serviceAccount: credential.email, modules: [ ...on, ...off.map( ( name ) => ( { module: name, on: false, turnOn: turnOn( name ) } ) ) ] };
+			return { serviceAccount: credential.email, modules: [ ...on, ...off.map( ( { name, turnOn } ) => ( { module: name, on: false, turnOn } ) ) ] };
 		},
 	};
 

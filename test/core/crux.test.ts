@@ -111,10 +111,11 @@ describe( 'the API key', () => {
 		}
 	} );
 
-	it( 'changes nothing for a deployment without crux', async () => {
+	it( 'switches crux on by default only when it is set', async () => {
 		const key = await serviceAccountKey();
-		expect( loadModules( { serviceAccountKey: key } ).map( ( m ) => m.name ) ).toEqual( [ 'search-console', 'core' ] );
-		expect( loadModules( { serviceAccountKey: key, apiKey: KEY } ).map( ( m ) => m.name ) ).toEqual( [ 'search-console', 'core' ] );
+		expect( loadModules( { serviceAccountKey: key } ).map( ( m ) => m.name ) ).toEqual( [ 'search-console', 'ga4', 'pagespeed', 'core' ] );
+		expect( loadModules( { serviceAccountKey: key, apiKey: KEY } ).map( ( m ) => m.name ) ).toEqual( [ 'search-console', 'ga4', 'crux', 'pagespeed', 'core' ] );
+		expect( loadModules( { serviceAccountKey: key, apiKey: KEY, modules: 'search-console' } ).map( ( m ) => m.name ) ).toEqual( [ 'search-console', 'core' ] );
 	} );
 
 	it( 'is trimmed, and a caller without one sends no key header at all', async () => {

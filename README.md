@@ -2,19 +2,22 @@
 
 Every signal Google has about your site, in your AI agent.
 
-sitesignals is an MCP server that lets Claude, Claude Code, Cursor or any other AI client ask Google about your site: Search Console today, more of Google's tools next. You run it in your own free Cloudflare account with your own Google credentials, so your data goes from Google to your agent and through no one else's server, and it keeps running when your laptop is closed.
+sitesignals is an MCP server that lets Claude, Claude Code, Cursor or any other AI client ask Google about your site. You run it in your own free Cloudflare account with your own Google credentials, so your data goes from Google to your agent and through no one else's server, and it keeps running when your laptop is closed.
 
-| Module | What your agent can ask | Status |
-|---|---|---|
-| `search-console` | queries, pages, countries, devices, dates; index status of any URL; sitemaps | **on** |
-| `ga4` | sessions, users, key events, landing pages, any Google Analytics 4 report, realtime | **available**: add it to `MODULES` |
-| `crux` | real-user Core Web Vitals for any URL or origin, now and week by week | **available**: add it to `MODULES`, with an API key |
-| `pagespeed` | a Lighthouse run on any URL: scores, lab metrics, every audit | **available**: add it to `MODULES`, with an API key |
-| `postmaster` | your domain's email reputation and spam rate | after a trial |
+## What you can ask
+
+| | The question | Module | Status |
+|---|---|---|---|
+| 1 | **Which searches bring people to our site, and what's rising or falling?** | `search-console` | on |
+| 2 | **How many visitors, from which campaigns and channels, and did they convert?** | `ga4` | on, once the service account is added in Google Analytics |
+| 3 | **Is Gmail treating our email as spam?** | `postmaster` | not built yet: waits for a trial |
+| 4 | **Is our site fast for real users, and what slows it?** | `crux`, `pagespeed` | `pagespeed` is on and `crux` comes on with an API key; both need [the key](#optional-extras) to be useful |
+
+Ask in your own words: the agent knows which tool answers what. A module that answers none of these would be a bonus, off until [`MODULES`](#modules) names it; there is none today.
 
 ## Get started (about 15 minutes, once)
 
-Four steps: Google, Deploy, Sign-in, Connect. At the end, Claude can read your Search Console data through a server that is yours.
+Four steps: Google, Deploy, Sign-in, Connect. At the end, you can ask Claude the questions above, through a server that is yours.
 
 ### Before you start
 
@@ -35,11 +38,12 @@ This makes a Google Cloud project with a *service account*: a Google identity fo
    ```
 
    If your property in Search Console is a URL prefix (it shows as `https://example.com/`, not `example.com`), use `--url https://example.com/` instead.
-3. It creates the project, turns on two Google APIs, and creates the service account and its key. Each line it prints says what it did.
+3. It creates the project, turns on the Google APIs for the questions above, and creates the service account and its key. Each line it prints says what it did.
 4. It then prints a TXT record. Add it at your DNS host as a new record, next to the one you added when you verified the site; keep both. It checks every 15 seconds for five minutes. If DNS is slower than that, it stops with "Not verified yet": run the same command again later, and it picks up where it left off.
-5. Once Google sees the record, the service account is an owner of the property, and your browser downloads the key file, `sitesignals-key.json`.
+5. Once Google sees the record, the service account is an owner of the property, and your browser downloads the key file, `sitesignals-key.json`, then a second small file, `sitesignals-api-key.txt`, for the speed question.
+6. For Google Analytics, add the service account's email (the command prints it) in Analytics: Admin, Property access management, Add users, with the role **Viewer** ([Google's page](https://support.google.com/analytics/answer/9305788)). This can wait: until then, question 2 answers that it can read nothing.
 
-The key file is the one thing to keep safe: whoever has it can read your Search Console data. It goes into one place only, Cloudflare's form in step 2. Do not email it or paste it into a chat.
+The key file is the one thing to keep safe: whoever has it can read your Search Console and Analytics data. It goes into one place only, Cloudflare's form in step 2. Do not email it or paste it into a chat.
 
 Why the service account becomes an **owner**: adding it as a user in Search Console (Settings, Users and permissions) fails for a new service account with "email not found", a Google-side problem seen since April 2026. Verifying the site as the service account avoids it. sitesignals itself only reads, except submitting a sitemap, which asks each time.
 
@@ -56,7 +60,7 @@ On Windows, use Cloud Shell, or the command inside [WSL](https://learn.microsoft
 <summary>Without a terminal, in the Google Cloud console</summary>
 
 1. [Create a project](https://console.cloud.google.com/projectcreate), named for example `sitesignals`.
-2. [Enable the Search Console API](https://console.cloud.google.com/flows/enableapi?apiid=searchconsole.googleapis.com) in it.
+2. [Enable the APIs](https://console.cloud.google.com/flows/enableapi?apiid=searchconsole.googleapis.com,analyticsdata.googleapis.com,analyticsadmin.googleapis.com,chromeuxreport.googleapis.com,pagespeedonline.googleapis.com) in it: Search Console, Google Analytics Data and Admin, Chrome UX Report and PageSpeed Insights.
 3. [Create a service account](https://console.cloud.google.com/iam-admin/serviceaccounts/create) in it. It needs no role: skip the optional steps.
 4. Open the service account, then Keys, Add key, Create new key, JSON. The key file downloads.
 5. In [Search Console](https://search.google.com/search-console), open your property, then Settings, Users and permissions, Add user. Add the service account's email with the permission **Restricted**.
@@ -77,7 +81,7 @@ The button signs you in to Cloudflare, asks to connect your GitHub account, copi
 
 Leave everything else as it is, and leave **Protect with Cloudflare Access** off: it puts a Cloudflare login in front of the server, and no AI client can get past it.
 
-Then create and deploy. The first build takes a minute or two. When it is done, delete `sitesignals-key.json` from your Downloads folder, and in Cloud Shell run `rm sitesignals-key.json`; the key now lives in Cloudflare. If you need a key again, running step 1's command again makes a new one.
+Then create and deploy. The first build takes a minute or two. When it is done, delete `sitesignals-key.json` from your Downloads folder, and in Cloud Shell run `rm sitesignals-key.json`; the key now lives in Cloudflare. (Keep `sitesignals-api-key.txt` until step 3.) If you need a key again, running step 1's command again makes a new one.
 
 ### Step 3: Sign-in (about 5 minutes)
 
@@ -88,7 +92,8 @@ The page says **One step left: the sign-in** and walks you through it, with your
 1. Create a GitHub OAuth App at [github.com/settings/applications/new](https://github.com/settings/applications/new), with the three values the page gives.
 2. Copy its Client ID, then generate a client secret and copy that too (GitHub shows it once).
 3. In Cloudflare, under your Worker's Settings, Variables and Secrets, add both as type **Secret**: `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
-4. Reload the page. It now says **This sitesignals server is ready** and shows the address to connect: your server's address followed by `/mcp`.
+4. For the speed question, add a third Secret there: `GOOGLE_API_KEY`, the text in `sitesignals-api-key.txt`. Optional; the rest works without it.
+5. Reload the page. It now says **This sitesignals server is ready** and shows the address to connect: your server's address followed by `/mcp`.
 
 The OAuth App asks GitHub for no permission; when you sign in, GitHub's screen says "Public data only". Your server learns your username, and lets in only the one you named in step 2.
 
@@ -97,7 +102,13 @@ The OAuth App asks GitHub for no permission; when you sign in, GitHub's screen s
 - **Claude** (claude.ai and the desktop app; the phone apps then have it too): Settings, Connectors, Add custom connector. Paste `https://<your-worker>/mcp` and type a name, such as `sitesignals`. Claude opens your server's sign-in page: allow it, then continue with GitHub.
 - **Claude Code:** `claude mcp add --transport http sitesignals https://<your-worker>/mcp`, then `/mcp` inside Claude Code to sign in.
 
-Then ask: **"call access"**. It lists the Search Console properties your server can read. Where it can read nothing, it says what to add, and where.
+Then ask the questions, as they are written [at the top](#what-you-can-ask):
+
+- Which searches bring people to our site, and what's rising or falling?
+- How many visitors, from which campaigns and channels, and did they convert?
+- Is our site fast for real users, and what slows it?
+
+If one finds nothing, ask it to **"call access"**: it lists what your server can read and, where it can read nothing, says what to add, and where.
 
 ### If something goes wrong
 
@@ -129,7 +140,7 @@ It needs Node.js 22 or newer. sitesignals is not on npm yet, so the program runs
 
 ## Modules
 
-`MODULES` says which are on: `search-console` by default. It is in your copy's `wrangler.jsonc`, or in the `env` above for the local program, for example `search-console,ga4`. Each module reads with the same service account, which needs that product's APIs turned on in its Cloud project and its email added in that product.
+Every module that answers one of [the questions](#what-you-can-ask) is on, with nothing to set; `crux` once `GOOGLE_API_KEY` is there. To have fewer, set `MODULES` to exactly the ones to keep, for example `search-console,ga4`: under `vars` in your copy's `wrangler.jsonc`, or in the `env` above for the local program. Each module reads with the same service account, which needs that product's APIs turned on in its Cloud project and its email added in that product.
 
 ### search-console
 
@@ -162,9 +173,9 @@ Values (a dimension, a search type, an operator, a scope) are sent exactly as gi
 
 ### ga4
 
-Reads the Google Analytics 4 properties the service account has been added to, and refuses any other. It is off until `MODULES` names it: `search-console,ga4`.
+Reads the Google Analytics 4 properties the service account has been added to, and refuses any other. With none added yet it still starts, and `access` says what to add.
 
-- **APIs:** Google Analytics Data API and Google Analytics Admin API. `sitesignals setup --modules search-console,ga4` turns them on; by hand, [enable both](https://console.cloud.google.com/flows/enableapi?apiid=analyticsdata.googleapis.com,analyticsadmin.googleapis.com) in the service account's Cloud project.
+- **APIs:** Google Analytics Data API and Google Analytics Admin API. `sitesignals setup` turns them on; by hand, [enable both](https://console.cloud.google.com/flows/enableapi?apiid=analyticsdata.googleapis.com,analyticsadmin.googleapis.com) in the service account's Cloud project.
 - **Access:** in Google Analytics, Admin, Property access management, Add users: the service account's email, with the role **Viewer** ([Google's page](https://support.google.com/analytics/answer/9305788)). For every property it should read.
 - **Google's reference:** [the Data API](https://developers.google.com/analytics/devguides/reporting/data/v1), [its dimensions and metrics](https://developers.google.com/analytics/devguides/reporting/data/v1/api-schema), [quotas](https://developers.google.com/analytics/devguides/reporting/data/v1/quotas).
 
@@ -189,9 +200,9 @@ Google has [its own Analytics MCP server](https://github.com/googleanalytics/goo
 
 ### crux
 
-Chrome's real-user data (the Chrome UX Report): what people using Chrome actually experienced on a page or a whole site, as Core Web Vitals. It is public data, so it takes any origin or URL, a competitor's included. Off until `MODULES` names it (`search-console,crux`), and it needs the API key below.
+Chrome's real-user data (the Chrome UX Report): what people using Chrome actually experienced on a page or a whole site, as Core Web Vitals. It is public data, so it takes any origin or URL, a competitor's included. It is on when the API key below is set, and cannot work without it.
 
-- **APIs:** Chrome UX Report API, in the same Cloud project. `sitesignals setup --modules search-console,crux` turns it on and makes the key.
+- **APIs:** Chrome UX Report API, in the same Cloud project. `sitesignals setup` turns it on and makes the key.
 - **Access:** none to add: the data is public. The key only identifies the project.
 - **Google's reference:** [the CrUX API](https://developer.chrome.com/docs/crux/api) and [the History API](https://developer.chrome.com/docs/crux/history-api).
 
@@ -206,9 +217,9 @@ Both take `origin` or `url` (one of the two), `formFactor`, `metrics` and `field
 
 ### pagespeed
 
-Runs Lighthouse on any URL through Google's PageSpeed Insights, as the [PageSpeed Insights page](https://pagespeed.web.dev/) does: public, so any site. Off until `MODULES` names it (`search-console,pagespeed`).
+Runs Lighthouse on any URL through Google's PageSpeed Insights, as the [PageSpeed Insights page](https://pagespeed.web.dev/) does: public, so any site.
 
-- **APIs:** PageSpeed Insights API. `sitesignals setup --modules search-console,pagespeed` turns it on and makes the API key below.
+- **APIs:** PageSpeed Insights API. `sitesignals setup` turns it on and makes the API key below.
 - **Access:** none to add. The API takes no sign-in, only the key. It sends one when the deployment has `GOOGLE_API_KEY`, and none otherwise; but Google allows very few runs without a key, or none (it refused every keyless run while this was written), so set it.
 - **Google's reference:** [the PageSpeed Insights API](https://developers.google.com/speed/docs/insights/v5/get-started).
 
@@ -226,9 +237,9 @@ It takes `url`, `strategy` (`MOBILE` or `DESKTOP`), `category` (one or a list: `
 
 **`GOOGLE_API_KEY`**, an API key from the same Cloud project. `crux` needs it, and `pagespeed` all but needs it; nothing else uses it.
 
-- **With the setup command:** `sitesignals setup --modules search-console,crux` makes a key named `sitesignals`, restricted to the Chrome UX Report and PageSpeed Insights APIs, and writes it to `sitesignals-api-key.txt` beside the key file (downloaded in Cloud Shell), without showing it.
+- **With the setup command:** `sitesignals setup` makes a key named `sitesignals`, restricted to the Chrome UX Report and PageSpeed Insights APIs, and writes it to `sitesignals-api-key.txt` beside the key file (downloaded in Cloud Shell), without showing it.
 - **By hand:** [create an API key](https://cloud.google.com/docs/authentication/api-keys) in the project, and restrict it to the Chrome UX Report API (and the PageSpeed Insights API).
-- **Where it goes:** hosted, as a Secret named `GOOGLE_API_KEY` in your Worker's Settings, Variables and Secrets; locally, `"GOOGLE_API_KEY": "…"` in the `env` beside the key file's path. Then add `crux` or `pagespeed` (or both) to `MODULES`.
+- **Where it goes:** hosted, as a Secret named `GOOGLE_API_KEY` in your Worker's Settings, Variables and Secrets; locally, `"GOOGLE_API_KEY": "…"` in the `env` beside the key file's path. `crux` is then on by itself, unless `MODULES` is set and leaves it out.
 
 The key goes to Google in a request header, never in an address, so it cannot end up in a log line.
 
@@ -262,6 +273,8 @@ git diff HEAD -- wrangler.jsonc
 ```
 
 That replaces every file with this repo's newest. The last line shows what changed in `wrangler.jsonc`, the settings file, and two of its lines are yours: when Cloudflare made your copy, it wrote your Worker's `"name"` and the `"id"` in `kv_namespaces` there. They show with a `-` in front. Put both back in `wrangler.jsonc` as they were, keep the other changes, then:
+
+(`MODULES` may show with a `-` too: older versions set it to `search-console`. Left out, it now means every module above; put your line back to keep only what it names.)
 
 ```
 git add -A
